@@ -1,0 +1,13 @@
+{
+  "name": "mongoop-webapp",
+  "version": "1.0.0",
+  "description": "MongoDB Operations Web App — Template management, queries, and tools",
+  "scripts": {
+    "install:all": "cd server && npm install && cd ../client && npm install",
+    "build": "cd client && npm run build",
+    "start": "cd server && node index.js",
+    "dev:server": "cd server && node index.js",
+    "dev:client": "cd client && npx vite --host 0.0.0.0 --port 5000",
+    "deploy": "npm run build && npm run start"
+  }
+}

@@ -1,0 +1,9 @@
+﻿node_modules/
+.env
+.env.local
+dist/
+build/
+*.log
+.DS_Store
+
+storied-phalanx-457910-a2-4b6a9f58194a.json

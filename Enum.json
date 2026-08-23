@@ -1,0 +1,2195 @@
+{
+  "clhhmed_A1005_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "A1005_A": "No, not of Hispanic, Latino/a, or Spanish origin",
+        "A1005_B": "Yes, Mexican, Mexican American, Chicano/a",
+        "A1005_C": "Yes, Puerto Rican",
+        "A1005_D": "Yes, Cuban",
+        "A1005_E": "Yes, another Hispanic, Latino, or Spanish origin",
+        "A1005_X": "Patient unable to respond",
+        "A1005_Y": "Patient declines to respond"
+      }
+    }
+  ],
+  "clhhmed_M0090_1_0": [
+    {
+      "type": "date",
+      "options": {
+        "m0090": "Date of Assessment Completed"
+      }
+    }
+  ],
+  "clhhmed_A1010_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "A1010_A": "White",
+        "A1010_B": "Black or African American",
+        "A1010_C": "American Indian or Alaska Native",
+        "A1010_D": "Asian Indian",
+        "A1010_E": "Chinese",
+        "A1010_F": "Filipino",
+        "A1010_G": "Japanese",
+        "A1010_H": "Korean",
+        "A1010_I": "Vietnamese",
+        "A1010_J": "Other Asian",
+        "A1010_K": "Native Hawaiian",
+        "A1010_L": "Guamanian or Chamorro",
+        "A1010_M": "Samoan",
+        "A1010_N": "Other Pacific Islander",
+        "A1010_X": "Patient unable to respond",
+        "A1010_Y": "Patient declines to respond",
+        "A1010_Z": "None of the above"
+      }
+    }
+  ],
+  "clhhmed_A1110_1_0": [
+    {
+      "type": "dropdown",
+      "options": {
+        "A1110_A": "Preferred Language"
+      }
+    },
+    {
+      "type": "checkbox",
+      "options": {
+        "A1110_UK": "Not Assessed/ No Information"
+      }
+    },
+    {
+      "type": "radio",
+      "options": {
+        "A1110_B": "Do you need or want interpreter?",
+        "languageInterpreterUsed": "Language Interpreter used"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "languageInterpreterDesc": "If yes, Describe"
+      }
+    }
+  ],
+  "clhhmed_A1250_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "A1250.A1250_A": "Yes, it has kept me from medical appointments or from getting my medications",
+        "A1250.A1250_B": "Yes, it has kept me from non-medical meetings, appointments, work, or from getting things that I need",
+        "A1250.A1250_C": "No",
+        "A1250.A1250_X": "Patient unable to respond",
+        "A1250.A1250_Y": "Patient declines to respond"
+      }
+    }
+  ],
+  "clhhmed_M0080_1_0": [
+    {
+      "type": "radio",
+      "options": { "m0080": "Discipline of person completing assessment." }
+    }
+  ],
+  "clhhmed_M0100_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "M0100": "The Assessment is currently being completed for the following reason."
+      }
+    }
+  ],
+  "clhhmed_M0102_1_0": [
+    {
+      "type": "date",
+      "options": {
+        "m0102": "Date of Assessment Completed"
+      }
+    },
+    {
+      "type": "checkbox",
+      "options": {
+        "isNA": "Not Applicable"
+      }
+    }
+  ],
+  "clhhmed_M0104_1_0": [
+    {
+      "type": "date",
+      "options": {
+        "m0104": "Date of Assessment Completed"
+      }
+    }
+  ],
+  "clskldcmn_Timings_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "Timings": "Did the patient recieve any medicare Home health service in past 60 days?."
+      }
+    }
+  ],
+  "clhhmed_M1000_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "m1000_1": "1 - Long-term nursing facility (NF)",
+        "m1000_2": "2 - Skilled nursing facility (SNF/TCU)",
+        "m1000_3": "3 - Short-stay acute hospital (IPPS)",
+        "m1000_4": "4 - Long-term care hospital (LTCH)",
+        "m1000_5": "5 - Inpatient rehabilitation hospital & unit (IRF)",
+        "m1000_6": "6 - Psychiatric hospital or unit",
+        "m1000_7": "7 - Other (specify)",
+        "m1000_NA": "NA - Patient was not discharged from an inpatient facility"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "m1000other": "Specify other discharge location"
+      }
+    }
+  ],
+  "clhhmed_M1005_1_0": [
+    {
+      "type": "date",
+      "options": {
+        "date": "Inpatient Discharge Date"
+      }
+    },
+    {
+      "type": "checkbox",
+      "options": {
+        "isUk": "UK - UnKnown"
+      }
+    }
+  ],
+  "clskldcmn_InfectionControl_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "infectionInpresentAssessment": "Is there any infection in the past 30 Days Prior to this assessment?",
+        "infectioninPast30Days": "Is there any infection present during this assessment?"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "currentTreatmentRegimenDesc": "Current treatment regimen associated with infection"
+      }
+    }
+  ],
+  "clskldcmn_Diagnosis_1_0": [
+    {
+      "type": "array",
+      "options": {
+        "diagnosis": "diagnoses"
+      }
+    }
+  ],
+  "clhhmed_M1028_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "M1028_1": "1 - Peripheral Vascular Disease (PVD) or Peripheral Arterial Disease (PAD)",
+        "M1028_2": "2 - Diabetes Mellitus (DM)",
+        "M1028_3": "3 - None of the above"
+      }
+    }
+  ],
+  "clhhmed_M1033_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "M1033_1": "1 - History of falls (2 or more falls – or any fall with an injury – in the past 12 months)",
+        "M1033_2": "2 - Unintentional weight loss of a total of 10 pounds or more in past 12 months",
+        "M1033_3": "3 - Multiple hospitalizations (2 or more) in the past 6 months",
+        "M1033_4": "4 - Multiple emergency department visits (2 or more) in the past 6 months",
+        "M1033_5": "5 - Decline in mental, emotional, or behavioral status in the past 3 months",
+        "M1033_6": "6 - Reported or observed history of difficulty complying with any medical instructions (for example, medications, diet, exercise) in the past 3 months",
+        "M1033_7": "7 - Currently taking 5 or more medications",
+        "M1033_8": "8 - Currently reports exhaustion",
+        "M1033_9": "9 - Other risk(s) not listed in 1-8",
+        "M1033_10": "10 - None of the above"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "otherRisksHospDesc": "Other Risks of Hospitalization"
+      }
+    }
+  ],
+  "clhhmed_J0510_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "J0510": "Pain Effect on Sleep"
+      }
+    }
+  ],
+  "clhhmed_J0520_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "J0520": "Pain Interference with Therapy Activities"
+      }
+    }
+  ],
+  "clhhmed_J0530_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "J0530": "Pain Interference with Day-to-Day Activities"
+      }
+    }
+  ],
+  "clhhmed_M1060_1_0": [
+    {
+      "type": "text",
+      "options": {
+        "height": "Height (in Inches)",
+        "weight": "Weight (in pounds)"
+      }
+    },
+    {
+      "type": "radio",
+      "options": {
+        "scaleUsed": "Patient's scales were used to obtain weight?"
+      }
+    }
+  ],
+  "clhhmed_K0520_1_0": [
+    {
+      "type": "dropdown",
+      "options": {
+        "K0520_A": "A. Parenteral/IV feeding",
+        "K0520_B": "B. Feeding tube (e.g., nasogastric or abdominal (PEG))",
+        "K0520_C": "C. Mechanically altered diet – require change in texture of food or liquids (e.g., pureed food, thickened liquids)",
+        "K0520_D": "D. Therapeutic diet (e.g., low salt, diabetic, low cholesterol)",
+        "K0520_Z": "Z. None of the above"
+      }
+    }
+  ],
+  "clhhmed_O0110_1_0": [
+    {
+      "type": "dropdown",
+      "options": {
+        "cancerTreatments.O0110_A2": "Cancer Treatments - Chemotherapy?",
+        "cancerTreatments.O0110_A10": "Cancer Treatments - Chemotherapy(IV)",
+        "cancerTreatments.O0110_A1": "Cancer Treatments - Chemotherapy(Oral)",
+        "cancerTreatments.O0110_A3": "Cancer Treatments - Chemotherapy(Other)",
+        "cancerTreatments.O0110_B1": "Cancer Treatments - Radiation",
+        "respiratoryTherapies.O0110_C1": "Respiratory Therapies - Oxygen therapy?",
+        "respiratoryTherapies.O0110_C3": "Respiratory Therapies - Oxygen therapy (Continuous)",
+        "respiratoryTherapies.O0110_D1": "Respiratory Therapies - Oxygen therapy (Intermittent)",
+        "respiratoryTherapies.O0110_D3": "Respiratory Therapies - Oxygen therapy (High-concentration)",
+        "respiratoryTherapies.O0110_F1": "Respiratory Therapies - Suctioning?",
+        "respiratoryTherapies.O0110_C2": "Respiratory Therapies - Suctioning (Scheduled)",
+        "respiratoryTherapies.O0110_C4": "Respiratory Therapies - Suctioning (As needed)",
+        "respiratoryTherapies.O0110_D2": "Respiratory Therapies - Tracheostomy care?",
+        "respiratoryTherapies.O0110_E1": "Respiratory Therapies - Invasive Mechanical Ventilator (ventilator or respirator)?",
+        "respiratoryTherapies.O0110_G1": "Respiratory Therapies - Non-invasive Mechanical Ventilator?",
+        "respiratoryTherapies.O0110_G2": "Respiratory Therapies - Non-invasive Mechanical Ventilator (BiPAP)",
+        "respiratoryTherapies.O0110_G3": "Respiratory Therapies - Non-invasive Mechanical Ventilator (CPAP)",
+        "other.O0110_H1": "Other - IV Medications?",
+        "other.O0110_H3": "Other - IV Medications (Antibiotics)",
+        "other.O0110_H10": "Other - IV Medications (Other)",
+        "other.O0110_J1": "Other - Dialysis?",
+        "other.O0110_J3": "Other - Dialysis (Peritoneal dialysis)",
+        "other.O0110_O2": "Other - IV Access (Peripheral)",
+        "other.O0110_O4": "Other - IV Access (Central (e.g., PICC, tunneled, port))",
+        "other.O0110_H2": "Other - IV Medications (Vasoactive medications)",
+        "other.O0110_H4": "Other - IV Medications (Anticoagulation)",
+        "other.O0110_I1": "Other - Transfusions?",
+        "other.O0110_J2": "Other - Dialysis (Hemodialysis)",
+        "other.O0110_O1": "Other - IV Access?",
+        "other.O0110_O3": "Other - IV Access (Mid-line)",
+        "noneOfTheAbove.O0110_Z1": "None of the Above"
+      }
+    }
+  ],
+  "clskldcmn_ImmunizationOrScreeningTests_1_0": [
+    {
+      "type": "dropdown",
+      "options": {
+        "H1N1status": "H1N1 status",
+        "fluStatus": "Flu status",
+        "pneumoniaStatus": "Pneumonia status",
+        "herpesStatus": "Herpes Zoster status",
+        "tetanusStatus": "Tetanus status",
+        "tbStatus": "TB status",
+        "tbExposureStatus": "TB Exposure status",
+        "hepatitisBStautus": "Hepatitis B status",
+        "fluImmunizationOffered": "Flu Immunization Offered",
+        "pneumoniaImmunizationOffered": "Pneumonia  Offered",
+        "herpesImmunizationOffered": "Herpes Immunization Offered",
+        "fluDeclined": "Flu Declined Reason",
+        "pneumoniaDeclined": "Pneumonia Declined Reason",
+        "herpesDeclined": "Herpes Declined Reason"
+      }
+    },
+    {
+      "type": "date",
+      "options": {
+        "H1N1Date": "H1N1 date",
+        "fluDate": "Flu date",
+        "pneumoniaDate": "Pneumonia ",
+        "herpesDate": "Herpes ",
+        "tetanusDate": "Tetanus date",
+        "tbDate": "TB date",
+        "tbExposureDate": "TB Exposure date",
+        "hepatitisDate": "Hepatitis "
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "otherDesc": "Other Immunization",
+        "needs": "Needs?",
+        "typeDesc": "Self Exam type",
+        "frequencyDesc": "Self Exam frequency",
+        "commentsDesc": "Self Exam Comments",
+        "breastDesc": "Breast exam other"
+      }
+    },
+    {
+      "type": "checkbox",
+      "options": {
+        "isLumps": "Lumps",
+        "isTenderness": "Tenderness",
+        "isDischarge": "Discharge",
+        "isPain": "Pain",
+        "isNormal": "Normal",
+        "isOther": "Other"
+      }
+    },
+    {
+      "type": "radio",
+      "options": {
+        "breastsType": "Breast Exam Type"
+      }
+    }
+  ],
+  "clskldcmn_PertinentHistoryOrPreviousOutcomes_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "isNa": "Not Applicable",
+        "isCancer": "Cancer",
+        "isSurgeries": "Surgeries",
+        "isOther": "Other Prior Hositalization"
+      }
+    },
+    {
+      "type": "array",
+      "options": {
+        "pertinentHistoryData": "Pertinent History data"
+      }
+    },
+    {
+      "type": "radio",
+      "options": {
+        "priorHospitalizations": "Prior Hospitaliation?",
+        "wasClientknowledgeAssessed": "Was Client knowledge Assessed?"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "cancerDesc": "Cancer Describe",
+        "isSurgeriesDesc": "Surgeries Describe",
+        "timeDesc": "Number of times prior hosiptalization",
+        "reasonDesc": "Reasons or dates",
+        "otherDesc": "Other Description"
+      }
+    }
+  ],
+  "clskldcmn_Prognosis_1_0": [
+    {
+      "type": "array",
+      "options": {
+        "Prognosis": "Prognosis"
+      }
+    }
+  ],
+  "clskldcmn_AllergyRecord_1_0": [
+    {
+      "type": "array",
+      "options": {
+        "allergies": "Allergies"
+      }
+    }
+  ],
+  "clskldcmn_PatientContactWithPhysician_1_0": [
+    {
+      "type": "text",
+      "options": {
+        "PhysicianDesc": "Physician Name",
+        "reasonForVisitDesc": "Reason for Visit"
+      }
+    },
+    {
+      "type": "radio",
+      "options": {
+        "wasRelatedToPrimaryReasonHH": "Was visit related to the primary reason for Home health?"
+      }
+    },
+    {
+      "type": "date",
+      "options": {
+        "lastVisitDate": "Date Last visited"
+      }
+    }
+  ],
+  "clskldcmn_HomeboundReasons_1_0": [
+    {
+      "type": "text",
+      "options": {
+        "otherDesc": "Other Homebound Reason",
+        "comments": "Comments"
+      }
+    },
+    {
+      "type": "radio",
+      "options": {
+        "isPatHomeBound": "Is Patient Homebound?",
+        "isPatientChronicStable": "Is the patient chronic and stable?"
+      }
+    },
+    {
+      "type": "checkbox",
+      "options": {
+        "isOther": "Other Homebound reason?"
+      }
+    },
+    {
+      "type": "array",
+      "options": {
+        "homeBoundReasonData": "Homebound Reasons"
+      }
+    }
+  ],
+  "clskldcmn_Vitals_1_0": [
+    {
+      "type": "checkbox",
+      "options": { "isNA": "Unable to collect all vitals" }
+    },
+    {
+      "type": "object",
+      "options": {
+        "vitals.height": "Height",
+        "vitals.weight": "Weight",
+        "vitals.temp": "Temperature",
+        "vitals.pulse": "Pulse",
+        "vitals.bloodSugar": "Blood sugar",
+        "vitals.o2Sat": "O2 Saturation",
+        "vitals.respiratory": "Respiratory",
+        "vitals.bp": "Blood Pressure"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "notifyPhysicianof.temperatureGT": "Temperature >",
+        "notifyPhysicianof.temperatureLT": "Temperature <",
+        "notifyPhysicianof.pulseGT": "Pulse >",
+        "notifyPhysicianof.pulseLT": "Pulse <",
+        "notifyPhysicianof.respirationsGT": "Respiration >",
+        "notifyPhysicianof.respirationsLT": "Respiration <",
+        "notifyPhysicianof.systolicBPGT": "Systolic BP >",
+        "notifyPhysicianof.systolicBPLT": "Systolic BP <",
+        "notifyPhysicianof.diastolicBPGT": "Diastolic BP >",
+        "notifyPhysicianof.diastolicBPLT": "Diastolic BP <",
+        "notifyPhysicianof.fastingBloodSugarGT": "FBS >",
+        "notifyPhysicianof.fastingBloodSugarLT": "FBS <",
+        "notifyPhysicianof.randomBloodSugarGT": "RBS >",
+        "notifyPhysicianof.randomBloodSugarLT": "RBS <",
+        "notifyPhysicianof.weightGT": "Weight >",
+        "notifyPhysicianof.weightLT": "Weight <",
+        "notifyPhysicianof.o2SatLT": "O2 Sat % <",
+        "notifyPhysicianof.painGT": "Pain >"
+      }
+    }
+  ],
+  "clskldcmn_AdvanceDirectives_1_0": [
+    {
+      "type": "text",
+      "options": {
+        "advanceDirectivesComments": "Comments"
+      }
+    },
+    {
+      "type": "array",
+      "options": {
+        "advanceDirectivesData": "Advance Directives"
+      }
+    }
+  ],
+  "clskldcmn_PrimaryReasonForHomeHealth_1_0": [
+    {
+      "type": "text",
+      "options": {
+        "primaryHealthDesc": "Primary Reason for Home Health"
+      }
+    }
+  ],
+  "clskldcmn_AcuityLevel_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "acquityLevel": "Acuity Level"
+      }
+    }
+  ],
+  "clskldcmn_TransportationAssistanceLevel_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "transportationAssistanceLevel": "Transportation Assistance Level"
+      }
+    }
+  ],
+  "clhhmed_M1100_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "M1100": "Patient Living Situation"
+      }
+    }
+  ],
+  "clskldcmn_LivingAssistance_1_0": [
+    {
+      "type": "dropdown",
+      "options": {
+        "otherLivingHouseHolds": "Patient's Marital Status"
+      }
+    },
+    {
+      "type": "array",
+      "options": {
+        "patientMaritalStatus": "Other Living in Household/Avaliable Supports"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "personsOrganizationsAssistanceDesc": "Persons or Organizations Providing Assistance/Services"
+      }
+    }
+  ],
+  "clskldcmn_HomeSafetyEvaluation_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "isNa": "N/A",
+        "isNpf": "No Home Safety Problems",
+        "firePreparedness.noProblemIdentified": "Fire/Emergency Preparedness (No Problem Identified)",
+        "structuralBarrier.noProblemIdentified": "Structural Barriers (No Problem Identified)",
+        "environmentalRisk.noProblemIdentified": "Environmental Risk Factors (No Problem Identified)",
+        "sanitationRisk.noProblemIdentified": "Sanitation Hazards (No Problem Identified)"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "correctiveActionPlanDesc": "Corrective Action Plan/Comments"
+      }
+    },
+    {
+      "type": "array",
+      "options": {
+        "emergenciesPreparedness": "Fire/Emergency Preparedness",
+        "structuralBarriers": "Structural Barriers",
+        "environmentalRisks": "Environmental Risk Factors",
+        "sanitationHazards": "Sanitation Hazards"
+      }
+    }
+  ],
+  "clskldcmn_CommunityAgencies_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "isNA": "N/A",
+        "npf": "No Problem found"
+      }
+    },
+    {
+      "type": "radio",
+      "options": {
+        "isCommunityResourceInfoNeededToManageCare": "Community Resource Info needed to manage care",
+        "isAlteredAffect": "Altered affect",
+        "isSuicideIdeation": "Suicide Ideation",
+        "isInadequateMethodToCookShopGroc": "Inadequate method to cook or shop for groceries",
+        "isMswReferralNeeded": "MSW referral needed for?",
+        "isCoordinatorNotified": "Coordinator notified",
+        "isSuspectedAbuse": "Suspected Abuse / Neglect"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "MSWDesc": "MSW referral needed for"
+      }
+    }
+  ],
+  "clskldcmn_OxygenUseSafety_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "isNa": "N/A"
+      }
+    },
+    {
+      "type": "radio",
+      "options": {
+        "isHandleSmoking": "Signs Posted",
+        "isSignsPosted": "Handle Smoking/Flammables Safety"
+      }
+    },
+    {
+      "type": "array",
+      "options": {
+        "oxygenBackups": "Oxygen Back-Up"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "comments": "Plans/Comments"
+      }
+    }
+  ],
+  "clskldcmn_MaterialsProvided_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "isDisease": "Disease?",
+        "isMedicationRegimeAdministration": "Medication Regime/Administration"
+      }
+    },
+    {
+      "type": "array",
+      "options": {
+        "materialProvides": "Instructions/Materials Provided"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "diseaseDesc": "Specify Disease"
+      }
+    }
+  ],
+  "clskldcmn_FunctionalLimitations_2_0": [
+    {
+      "type": "text",
+      "options": {
+        "comments": "Comments"
+      }
+    },
+    {
+      "type": "array",
+      "options": {
+        "functionalLimitsList": "Functional Limitations"
+      }
+    }
+  ],
+  "clskldcmn_SafetyMeasures_1_0": [
+    {
+      "type": "array",
+      "options": {
+        "safetyMeasureItems": "Safety Measures"
+      }
+    }
+  ],
+  "clhhmed_B0200_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "b0200": "Ability to hear"
+      }
+    }
+  ],
+  "clhhmed_B1000_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "b1000": "Ability to see in adequate light"
+      }
+    }
+  ],
+  "clskldcmn_EyesOrVision_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "isNotAssessed": "Not Assessed",
+        "npf": "No Problem Found",
+        "isContact": "Contacts",
+        "isCatractSurgery": "Cataract surgery",
+        "isJaundice": "Jaundice",
+        "isProsthesis": "Prosthesis",
+        "isGlaucoma": "Prosthesis",
+        "isBlurredVision": "Blurred Vision",
+        "isInfections": "Infections",
+        "isPtosis": "Ptosis",
+        "isBlind": "Blind",
+        "isOther": "Other",
+        "isGlasses": "Glasses"
+      }
+    },
+    {
+      "type": "dropdown",
+      "options": {
+        "contact": "Choose the Eye for Contacts",
+        "prosthesis": "Choose the Eye for Prothesis",
+        "blind": "Choose the Eye for Blind"
+      }
+    },
+    {
+      "type": "date",
+      "options": {
+        "SurgeryDate": "If cataract surgery provide date"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "notAssessedDesc": "If Not Assessed Explain",
+        "cataractSurgeryDesc": "Cataract surgery (site) Describe",
+        "infectionsDesc": "Infections Describe",
+        "otherDesc": "Other Specify",
+        "impairedVisionDesc": "How does the impaired vision interfere / impact their function / safety? (explain)"
+      }
+    }
+  ],
+  "clhhmed_B1300_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "b1300": "How often do you need to have someone help you when you read instructions, pamphlets, or other written material from your doctor or pharmacy?"
+      }
+    }
+  ],
+  "clskldcmn_Nose_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "isNotAssessed": "Not Assessed",
+        "npf": "No Problem Found",
+        "isOther": "Other"
+      }
+    },
+    {
+      "type": "array",
+      "options": {
+        "noseData": "Nose Details"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "notAssessedDesc": "If Not Assessed Explain",
+        "otherDesc": "Other Specify"
+      }
+    }
+  ],
+  "clskldcmn_Throat_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "isNotAssessed": "Not Assessed",
+        "npf": "No Problem Found",
+        "isOther": "Other"
+      }
+    },
+    {
+      "type": "array",
+      "options": {
+        "throatData": "Throat Details"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "notAssessedDesc": "If Not Assessed Explain",
+        "otherDesc": "Other Specify"
+      }
+    }
+  ],
+  "clskldcmn_Ears_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "isNotAssessed": "Not Assessed",
+        "npf": "No Problem Found",
+        "isOther": "Other",
+        "isVertigo": "Vertigo",
+        "isHOH": "HOH",
+        "isDeaf": "Deaf",
+        "isHearingAid": "Hearing Aid",
+        "isTinnitus": "Tinnitus"
+      }
+    },
+    {
+      "type": "dropdown",
+      "options": {
+        "hoh": "Choose the Ear for HOH",
+        "deaf": "Choose the Ear for Deaf",
+        "hearingAid": "Choose the Ear for Hearing Aid",
+        "tinnitus": "Choose the Ear for tinnitus"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "notAssessedDesc": "If Not Assessed Explain",
+        "otherDesc": "Other Specify",
+        "earCommentDesc": "Comments"
+      }
+    }
+  ],
+  "clskldcmn_Mouth_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "isNotAssessed": "Not Assessed",
+        "npf": "No Problem Found",
+        "isOther": "Other"
+      }
+    },
+    {
+      "type": "array",
+      "options": {
+        "mouth": "Mouth Details"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "notAssessedDesc": "If Not Assessed Explain",
+        "otherDesc": "Other Specify"
+      }
+    }
+  ],
+  "clskldcmn_ActivitiesPermitted_1_0": [
+    {
+      "type": "array",
+      "options": {
+        "permittedActs": "Activities Permitted"
+      }
+    }
+  ],
+  "clhhmed_M1306_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1306": "Does this patient have at least one Unhealed Pressure Ulcer/Injury at Stage 2 or Higher or designated as Unstageable ?"
+      }
+    }
+  ],
+  "clhhmed_M1311_1_0": [
+    {
+      "type": "text",
+      "options": {
+        "m1311_a1": "Number of Stage 2 pressure ulcers",
+        "m1311_b1": "Number of Stage 3 pressure ulcers",
+        "m1311_c1": "Number of Stage 4 pressure ulcers",
+        "m1311_d1": "Number of unstageable pressure ulcers due to non - removable dressing / device",
+        "m1311_e1": "Number of unstageable pressure ulcers due to coverage of wound bed by slough and/or eschar",
+        "m1311_f1": "Number of unstageable pressure injuries presenting as deep tissue injury"
+      }
+    }
+  ],
+  "clhhmed_M1322_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1322": "Current Number of Stage 1 Pressure Injuries"
+      }
+    }
+  ],
+  "clhhmed_M1324_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1324": "Stage of Most Problematic Unhealed Pressure Ulcer / Injury that is Stageable"
+      }
+    }
+  ],
+  "clhhmed_M1330_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1330": "Does this patient have a Stasis Ulcer?"
+      }
+    }
+  ],
+  "clhhmed_M1332_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1332": "Current Number of Stasis Ulcer(s) that are Observable"
+      }
+    }
+  ],
+  "clhhmed_M1334_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1334": "Status of Most Problematic Stasis Ulcer that is Observable"
+      }
+    }
+  ],
+  "clhhmed_M1340_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1340": "Does this patient have a Surgical Wound ?"
+      }
+    }
+  ],
+  "clhhmed_M1342_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1342": "Status of Most Problematic Surgical Wound that is Observable"
+      }
+    }
+  ],
+  "clskldcmn_Skin_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "isNa": "Not Applicable",
+        "isNpf": "No Problem Found",
+        "Other": "Other"
+      }
+    },
+    {
+      "type": "array",
+      "options": {
+        "lesions": "Lesions"
+      }
+    },
+    {
+      "type": "radio",
+      "options": {
+        "skinColor": "Skin Color",
+        "Temp": "Temperature",
+        "turgor": "Turgor"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "otherDesc": "Other Specify"
+      }
+    }
+  ],
+  "clskldcmn_Nails_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "isNA": "Not Applicable",
+        "npf": "No Problem Found",
+        "isOther": "Other",
+        "isPoorNailCare": "Poor nail care",
+        "isIngrown": "Ingrown",
+        "isDiabeticFootCarePerformed": "Diabetic Foot care performed",
+        "isCurrentDiabeticSkinLesion": "Current diabetic skin lesion/Location",
+        "isFootCareEducationVisitForFutureVisits": "Foot care education this visit or planned for future visits"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "nailsIngrownDesc": "Ingrown (Describe)",
+        "nailsOtherdesc": "Other Specify",
+        "nailsNotes": "Notes"
+      }
+    }
+  ],
+  "clhhmed_M1400_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1400.value": "When is the patient dyspneic or noticeably Short of Breath?",
+        "m1400.assessedOrReported": "Assessed Or Reported?"
+      }
+    }
+  ],
+  "clskldcmn_Respiratory_2_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "isNA": "Not Applicable",
+        "npf": "No Problem found",
+        "isOther": "Other",
+        "isAccessoryMuscleUsed": "Accessory muscle used",
+        "Cannula": "LPM via - Cannula",
+        "Mask": "LPM via - Mask",
+        "Trach": "LPM via - Trach",
+        "hasOxygen": "Has Oxygen",
+        "teachingWasProvided": "Teaching was provided"
+      }
+    },
+    {
+      "type": "dropdown",
+      "options": {
+        "anterior.right": "Anterior - Right",
+        "anterior.left": "Anterior - Left",
+        "posterior.rightUpper": "Posterior - Right Upper",
+        "posterior.rightMiddleLobe": "Posterior - Right Middle Lobe",
+        "posterior.rightLower": "Posterior - Right Lower",
+        "posterior.leftUpper": "Posterior - Left Upper",
+        "posterior.leftLower": "Posterior - Left Lower"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "otherBreathSound": "Other Breath sound",
+        "o2": "O2 @",
+        "o2saturation": "O2 Saturation %",
+        "o2OnRoomAir": "Room Air Saturation %",
+        "trachsize_type": "Trach size/type",
+        "whoManages.Other": "Other person manages",
+        "intermittentTreatmentsExplain": "Intermittent treatments (Explain)",
+        "dyspnea.Comment": "Dyspnea Comments",
+        "positioningnecessaryDescp": "Positioning necessary for improved breathing? if No Describe",
+        "diseaseManagementandTeaching": "Disease Management and Teaching",
+        "dme": "DME",
+        "otherComments": "Comments",
+        "cough.describe": "Cough Describe"
+      }
+    },
+    {
+      "type": "radio",
+      "options": {
+        "whoManages.value": "Who Manages?",
+        "isIntermittentTreatments": "Intermittent treatments?",
+        "cough": "Cough details",
+        "dyspnea.value": "Dyspnea",
+        "positioningnecessaryforimprovedbreathing": "Positioning necessary for improved breathing?"
+      }
+    }
+  ],
+  "clskldcmn_DyspneaHistory_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "isNA": "Not Applicable",
+        "patientHistory_Dyspnea.isOther": "Patient history associated with Dyspnea - Other",
+        "patientHistory_Dyspnea.isCOPD": "Patient history associated with Dyspnea - COPD",
+        "patientHistory_Dyspnea.isAsthma": "Patient history associated with Dyspnea - Asthma",
+        "patientHistory_Dyspnea.isPneumonia": "Patient history associated with Dyspnea - Pneumonia",
+        "patientHistory_Dyspnea.isBronchitis": "Patient history associated with Dyspnea - Bronchitis",
+        "patientHistory_Dyspnea.isPleuraleffusion": "Patient history associated with Dyspnea - Pleural Effusion",
+        "patientHistory_Dyspnea.isHeartfailure": "Patient history associated with Dyspnea - Heart Failure",
+        "patientHistory_Dyspnea.isTB": "Patient history associated with Dyspnea - TB",
+        "patientHistory_Dyspnea.isPulmonaryembolism": "Patient history associated with Dyspnea - Pulmonary embolism",
+        "patientHistory_Dyspnea.isLungcancer": "Patient history associated with Dyspnea - Lung cancer",
+        "patientHistory_Dyspnea.isRecentcardiothoracicsurgeries": "Patient history associated with Dyspnea - Recent cardiothoracic surgeries",
+        "associatedConditions.isOther": "Specify any symptoms present associated with these condtions - Other",
+        "associatedConditions.isNosymptomspresent": "Specify any symptoms present associated with these condtions - No symptoms present",
+        "associatedConditions.isAccessorymusclesused": "Specify any symptoms present associated with these condtions - Accessory muscles used",
+        "associatedConditions.isIneffectivebreathingpattern": "Specify any symptoms present associated with these condtions - Ineffective breathing pattern",
+        "associatedConditions.isAbnormalbreathsounds": "Specify any symptoms present associated with these condtions - Abnormal breath sounds",
+        "associatedConditions.isCough": "Specify any symptoms present associated with these condtions - Cough",
+        "associatedConditions.isDyspnea": "Specify any symptoms present associated with these condtions - Dyspnea",
+        "presentTreatmentRegimen.isOther": "Present treatment regimen - Other",
+        "presentTreatmentRegimen.isOxygen": "Present treatment regimen - Oxygen",
+        "presentTreatmentRegimen.isChestphysiotherapy": "Present treatment regimen - Chest physiotherapy",
+        "presentTreatmentRegimen.isIPPB": "Present treatment regimen - IPPB",
+        "presentTreatmentRegimen.isVaporizerorhumidifier": "Present treatment regimen - Vaporizer or humidifier",
+        "presentTreatmentRegimen.isInhalers": "Present treatment regimen - Inhalers",
+        "presentTreatmentRegimen.isDyspnea": "Present treatment regimen - Dyspnea",
+        "smokingHistory.isNoofcigarettescigarsperday": "No of cigarettes/ cigars per day?",
+        "smokingHistory.isHistoryofsmokingcessationyearsago": "History of smoking cessation years ago?",
+        "smokingHistory.isNeversmoked": "Never Smoked",
+        "smokingHistory.isHistoryofsmokingcessationattempts": "History of smoking cessation attempts"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "patientHistory_Dyspnea.otherDesc": "Patient's history associated with Dyspnea - Other specify",
+        "associatedConditions.otherDesc": "Specify any symptoms present associated with these conditions - Other specify",
+        "presentTreatmentRegimen.otherDesc": "Present treatment regimen - Other specify",
+        "smokingHistory.noOfCigarettesCigarsPerDay": "No of cigarettes/ cigars per day",
+        "smokingHistory.historyOfSmokingCessationYearsAgo": "History of smoking cessation years ago"
+      }
+    },
+    {
+      "type": "radio",
+      "options": {
+        "PatientAgreabletostopsmoking": "Is patient agreeable to stop smoking?",
+        "careGiverKnowledgeBasedAssessed": "Was patient/caregiver knowledge base assessed?"
+      }
+    }
+  ],
+  "clskldcmn_Cardiovascular_2_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "isNA": "Not Applicable",
+        "npf": "No Problem Found",
+        "heartSounds.isMurmur": "Murmur",
+        "pacemaker.checked": "Pacemaker",
+        "chestPain.checked": "Chest Pain?",
+        "chestPain.isAnginal": "Chest Pain - Anginal",
+        "chestPain.isRadiating": "Chest Pain - Radiating",
+        "chestPain.isSubsternal": "Chest Pain - Substernal",
+        "chestPain.isSharp": "Chest Pain - Sharp",
+        "chestPain.isAche": "Chest Pain - Ache",
+        "chestPain.isLocalized": "Chest Pain - Localized",
+        "chestPain.isPostural": "Chest Pain - Postural",
+        "chestPain.isDull": "Chest Pain - Dull",
+        "chestPain.isVise-like": "Chest Pain - Vise-Like",
+        "associatedwith.isShortnessofBreath": "Assosiated with - Shortness of breath",
+        "associatedwith.isActivity": "Assosiated with - Activity",
+        "associatedwith.isSweats": "Assosiated with - Sweats",
+        "chkPalpitations": "Palpitations",
+        "chkFatigue": "Fatigue",
+        "chkEdema": "Edema",
+        "chkPedal": "Pedal",
+        "chkRight": "Right",
+        "chkLeft": "Left",
+        "chkDependent": "Dependent?",
+        "chkSacral": "Sacral",
+        "pitting.chkPitting": "Pitting?",
+        "nonPitting.chkNonPitting": "Non Pitting?",
+        "nonPitting.chkLLE": "Non Pitting - LLE",
+        "nonPitting.chkRLE": "Non Pitting - RLE",
+        "chkCramps": "Cramps",
+        "chkClaudication": "Claudication",
+        "capillaryRefill.chkcapillaryRefill": "Capillary refill?"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "pacemaker.type": "Pacemaker type",
+        "frequencyDuration": "Frequency/Duration",
+        "howRelieved": "How Relieved",
+        "txtDependent": "Dependent",
+        "pacemaker.comments": "Capillary refill Comments"
+      }
+    },
+    {
+      "type": "radio",
+      "options": {
+        "heartSounds.value": "Heart Sounds",
+        "pitting.LLE": "Pitting - LLE",
+        "pitting.RLE": "Pitting - RLE",
+        "capillaryRefill.lessOrMore": "Capillary refill - timing",
+        "otherComments": "Other Comments",
+        "diseaseManagementProblemsExplain": "Disease Management Problems - Explain"
+      }
+    },
+    {
+      "type": "date",
+      "options": {
+        "pacemaker.date": "Pacemaker attached date",
+        "pacemaker.lastDateChecked": "Pace maker last checked date"
+      }
+    }
+  ],
+  "clskldcmn_CirculatorySystemHistory_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "isNA": "Not Applicable",
+        "patienthistoryCirculatory.isHTN": "Patient's History Associated with Circulatory System - HTN",
+        "patienthistoryCirculatory.isCHF": "Patient's History Associated with Circulatory System - CHF",
+        "patienthistoryCirculatory.isAngina": "Patient's History Associated with Circulatory System - Angina",
+        "patienthistoryCirculatory.isAtrialFibrillation": "Patient's History Associated with Circulatory System - Atrial Fibrillation",
+        "patienthistoryCirculatory.isAtherosclerosis": "Patient's History Associated with Circulatory System - Atherosclerosis",
+        "patienthistoryCirculatory.isMI": "Patient's History Associated with Circulatory System - MI",
+        "patienthistoryCirculatory.isCAD": "Patient's History Associated with Circulatory System - CAD",
+        "patienthistoryCirculatory.isPVD": "Patient's History Associated with Circulatory System - PVD",
+        "patienthistoryCirculatory.isCVA": "Patient's History Associated with Circulatory System - CVA",
+        "patienthistoryCirculatory.isEmbolismandthrombosis": "Patient's History Associated with Circulatory System - Embolism and Thromosis",
+        "patienthistoryCirculatory.isOther": "Patient's History Associated with Circulatory System - Other",
+        "specifyAnySymptoms.isNosymptomsidentified": "Specify Any symptoms present associated with these conditions - No symptoms identified",
+        "specifyAnySymptoms.isFatigue": "Specify Any symptoms present associated with these conditions - Fatigue",
+        "specifyAnySymptoms.isDiminishedexercisecapacity": "Specify Any symptoms present associated with these conditions - Diminished exercise capacity",
+        "specifyAnySymptoms.isDyspneawithexertion": "Specify Any symptoms present associated with these conditions - Dyspnea with exertion",
+        "specifyAnySymptoms.isEdema": "Specify Any symptoms present associated with these conditions - Edema",
+        "specifyAnySymptoms.isAbnormallyhighbloodpressure": "Specify Any symptoms present associated with these conditions - Abnormally high blood pressure",
+        "specifyAnySymptoms.isAbnormallylowbloodpressure": "Specify Any symptoms present associated with these conditions - Abnormally low blood pressure",
+        "specifyAnySymptoms.isIrregularheartbeat": "Specify Any symptoms present associated with these conditions - Irregular heart beat",
+        "specifyAnySymptoms.isWeakness": "Specify Any symptoms present associated with these conditions - Weakness",
+        "specifyAnySymptoms.isDizziness": "Specify Any symptoms present associated with these conditions - Dizziness",
+        "specifyAnySymptoms.isOther": "Specify Any symptoms present associated with these conditions - Other",
+        "deficitsIdentified.isNoknowledgedeficitsidentified": "No knowledge deficits identified",
+        "deficitsIdentified.isNatureofdiseaseprocess": "Nature of disease process",
+        "deficitsIdentified.isSSofcomplications": "Signs and symptoms of complications",
+        "deficitsIdentified.isActionstotakeinanemergency": "Actions to take in an emergency",
+        "deficitsIdentified.isPrescribedtreatmentregime": "Prescribed treatment regime",
+        "deficitsIdentified.isOxygentherapy": "Oxygen therapy",
+        "deficitsIdentified.isAnticoagulanttherapy": "Anticoagulant therapy",
+        "deficitsIdentified.isHowtotakepulse": "How to take pulse",
+        "deficitsIdentified.isHowtotakebloodpressure": "How to take blood pressure",
+        "deficitsIdentified.isDietanddietaryrestrictions": "Diet and dietary restrictions",
+        "deficitsIdentified.isEnergyconservationtechniques": "Energy conservation techniques",
+        "deficitsIdentified.isRiskfactorsforfallsinjuries": "Risk factors for falls/injuries",
+        "deficitsIdentified.isRecordingweight": "Recording weight",
+        "deficitsIdentified.isKeepingemergencyphonenumberskeptbyphone": "Keeping emergency phone numbers kept by phone"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "patienthistoryCirculatory.otherTxt": "Patient's History Associated with Circulatory System - Other Description",
+        "specifyAnySymptoms.otherTxt": "Specify Any symptoms present associated with these conditions - Other Description"
+      }
+    },
+    {
+      "type": "radio",
+      "options": {
+        "caregiverKnowledgeAssessed": "Was patient / caregiver knowledge base assessed?",
+        "isPhysicianContacted": "Was physician contacted regarding need for therapy services?"
+      }
+    }
+  ],
+  "clskldcmn_PTINR_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "isPatientTakingAnAnticoagulant": "Is patient taking an anticoagulant?"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "PTsec": "PT (sec)",
+        "INR": "INR"
+      }
+    },
+    {
+      "type": "date",
+      "options": {
+        "resultsFrom": "Results from"
+      }
+    }
+  ],
+  "clskldcmn_Genitourinary_2_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "notApplicable": "Not Applicable",
+        "noProblemFound": "No Problem Found",
+        "isUrgency": "Urgency/Frequency",
+        "isHesitancy": "Hesitancy",
+        "isHematuria": "Hematuria",
+        "isHxUTIs": "Hx UTIs",
+        "isNocturia": "Nocturia",
+        "isOliguria": "Oliguria/Anuria",
+        "isUrinaryRetention": "Urinary Retention",
+        "isBurning": "Burning/pain",
+        "isUrinaryIncontinence": "Urinary Incontinence",
+        "isDiapers": "Diapers/other",
+        "isFoleyInserted": "Foley Catheter Inserted",
+        "isWithoutDifficulty": "Without Difficulty",
+        "isSuprapubic": "Suprapubic",
+        "isUrostomy": "Urostomy",
+
+        "isOther": "Other"
+      }
+    },
+    {
+      "type": "radio",
+      "options": {
+        "urinecolor": "Urine Color",
+        "urineclarity": "Urine Clarity",
+        "urineodor": "Urine Odor",
+        "ostomyCareManagedBY": "Ostomy Care Managed By",
+        "patientTolearated": "Patient Tolerated procedure well"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "urinaryIncontinenceOccurs": "Urinary Incontinence Occurs",
+        "diapers": "Diapers/other",
+        "otherColor": "Other Color",
+        "type": "Urinary Catheter Type",
+        "french": "Foley Catheter French Size",
+        "inflatedBalloon": "Foley Catheter Inflated Balloon with(ml)",
+        "irrigationSolType": "Irrigation Solution Type",
+        "amount": "Amount",
+        "frequency": "Frequency",
+        "returns": "Returns",
+        "describeSkinAroundStoma": "Describe Skin Around Stoma",
+        "otherDesc": "Other Specify",
+        "diseaseMngtProblem": "Disease Management Problems - Explain",
+        "dialysisCenter": "Dialysis Center"
+      }
+    },
+    {
+      "type": "date",
+      "options": {
+        "lastChangedDate": "Last Changed Date",
+        "folyInsertedDate": "Foley Catheter Inserted Date"
+      }
+    }
+  ],
+  "clskldcmn_Genitalia_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "notApplicable": "Not Applicable",
+        "noProblemFound": "No Problem Found",
+        "isDischarge": "Discharge/Drainage",
+        "isLesion": "Lesion/Blisters/Masses/Cysts",
+        "isInflammation": "Inflammation",
+        "isSurgicalAlteration": "Surgical Alteration",
+        "isMenopause": "Menopause",
+        "isProstateProblem": "Prostate Problem",
+        "isSelfTesticular": "Self Testicular Exam",
+        "isMastectomyDate": "Mastectomy",
+        "isBreastSelf": "Breast Self Exam",
+        "isHysterectomyDate": "Hysterectomy",
+        "isRIDischarge": "Discharge R/I",
+        "isOther": "Other"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "dischargeDesc": "Describe Discharge/Drainage",
+        "selfTesticularFreq": "Self Testicular Exam Frequency",
+        "breastSelfFreq": "Breast Self Exam Frequency",
+        "results": "Results",
+        "otherDesc": "Other Specify"
+      }
+    },
+    {
+      "type": "date",
+      "options": {
+        "bphDate": "BPH/TURP Date",
+        "riDate": "RI Date",
+        "hysterectomyDate": "Hysterectomy Date",
+        "lastPAPDate": "Last PAP Date"
+      }
+    }
+  ],
+  "clhhmed_M1600_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1600": "Has this patient been treated for a Urinary Tract Infection in the past 14 days?"
+      }
+    }
+  ],
+  "clhhmed_M1610_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1610": "Urinary Incontinence or Urinary Catheter Presence"
+      }
+    }
+  ],
+  "clhhmed_M1620_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1620": "Bowel Incontinence Frequency"
+      }
+    }
+  ],
+  "clskldcmn_Gastrointestinal_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "notApplicable": "Not Applicable",
+        "noProblemFound": "No Problem Found",
+        "isNausea": "Nausea",
+        "isConstipation": "Constipation",
+        "isMelena": "Melena",
+        "isUlcers": "Ulcers",
+        "isIndigestion": "Indigestion",
+        "isVomiting": "Vomiting",
+        "isImpaction": "Impaction",
+        "isRectalBleeding": "Rectal Bleeding",
+        "isHernias": "Hernias",
+        "isPain": "Pain",
+        "isDiarrhea": "Diarrhea",
+        "isFlatulence": "Flatulence",
+        "isHemorrhoids": "Hemorrhoids",
+        "isJaundice": "Jaundice",
+        "isGallbladderProblem": "Gallbladder Problem",
+        "isOther": "Other",
+        "abdomen.isDistension": "Abdomen - Distension",
+        "abdomen.isTenderness": "Abdomen - Tenderness",
+        "abdomen.isHard": "Abdomen - Hard",
+        "abdomen.isSoft": "Abdomen - Soft",
+        "abdomen.isPainPalpation": "Abdomen - Pain Palpation",
+        "abdomen.isAscites": "Abdomen - Ascites",
+        "abdomen.Abdominalgirth": "Abdomen - Abdominal Girth",
+        "abdomen.isOther": "Abdomen - Other",
+        "frequency.isFrequentMBs": "Frequency - Frequent BM's",
+        "frequency.isInFrequentMBs": "Frequency - Infrequent BM's",
+        "frequency.isLastMBDate": "Frequency - Last BM Date",
+        "ostomy.isStomaAppearance": "Ostomy - Stoma Appearance",
+        "ostomy.isStoolAppearance": "Ostomy - Stool Appearance",
+        "ostomy.isSurroundingSkin": "Ostomy - Surrounding Skin",
+        "ostomy.isIntact": "Ostomy - Intact"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "otherDesc": "Other Specify",
+        "hyperactiveDesc": "Hyperactive Bowel Sounds",
+        "activeDesc": "Active Bowel Sounds",
+        "hypoactiveDesc": "Hypoactive Bowel Sounds",
+        "abdomen.otherDesc": "Abdomen - Other Specify",
+        "laxativeUseOtherDesc": "Other Specify for Laxative/Enema Use",
+        "frequency.frequentBMs": "Frequent BM's",
+        "frequency.inFrequentBMs": "Infrequent BM's",
+        "ostomy.stomaAppearance": "Stoma Appearance",
+        "ostomy.stoolAppearance": "Stool Appearance",
+        "ostomy.ostomyType": "Ostomy Type",
+        "ostomy.surroundingSkin": "Surrounding Skin",
+        "bowelRegimeProgram": "Bowel Regime/Program"
+      }
+    },
+    {
+      "type": "radio",
+      "options": {
+        "bowelSounds": "Bowel Sounds",
+        "laxativeUse": "Laxative/Enema Use"
+      }
+    },
+    {
+      "type": "date",
+      "options": {
+        "frequency.lastBMdDate": "Last BM Date"
+      }
+    }
+  ],
+  "clskldcmn_EndocrineHematology_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "notApplicable": "Not Applicable",
+        "noProblemFound": "No Problem Found",
+        "isDiabetes": "Diabetes",
+        "isOtherEndoDisorder": "Other Endocrine Disorder",
+        "isInsulinDose": "Insulin Dose / frequency",
+        "isDietControl": "Diet / Oral Control",
+        "isGlycosuria": "Glycosuria/Polyuria/Polydipsia",
+        "isSweats": "Sweats/Polyphangia/Weak/Faint/Stupor",
+        "isFBS": "FBS",
+        "isBeforeMeal": "Before Meal",
+        "isPostprandial": "Postprandial",
+        "isRandomHs": "Random Hs",
+        "isNurse": "Reported By Nurse",
+        "isReportedByOther": "Reported By Other",
+        "isObtainedBloodSugar": "Obtained Blood Sugar",
+        "isDiseaseMngmtProblem": "Disease Management Problems",
+        "isEnlargedThyroid": "Enlarged Thyroid",
+        "isFatigue": "Fatigue",
+        "isIntoleranceToHeatorCold": "Intolerance to Heat or Cold",
+        "isOther": "Other",
+        "isAnemia": "Anemia",
+        "isHemophilia": "Hemophilia",
+        "isOtherBloodDysc": "Other Blood Dyscrasia"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "descOtherEndocrineDisorder": "Specify Other Endocrine Disorder",
+        "specifyInsulinDose": "Specify Insulin Dose",
+        "specifyDietControl": "Specify Diet Control",
+        "insulinDrawnUpByOther": "Insulin Drawn Up By Other",
+        "insulinAdministeredByOther": "Insulin Administered By Other",
+        "medicationMonitoredByOther": "Medication Monitored By Other",
+        "a1c": "A1c %",
+        "mostRecentFBSorBS": "Most Recent FBS or BS",
+        "reportedBy": "Reported By",
+        "normalBSLowRange": "Normal BS Low Range",
+        "normalBSHighRange": "Normal BS High Range",
+        "monitoredByOther": "Monitored By Other",
+        "bloodSugar": "Blood Sugar",
+        "useOfGlucometer": "Competency with the use of Glucometer",
+        "describeDiseaseMngmtProblem": "Describe Disease Management Problem",
+        "otherDesc": "Other Specify",
+        "specifyAnemia": "Specify Anemia",
+        "descHemophilia": "Describe Hemophilia",
+        "descOtherBloodDysc": "Describe Other Blood Dyscrasia"
+      }
+    },
+    {
+      "type": "radio",
+      "options": {
+        "diabetes": "Diabetes Type",
+        "insulinDrawnUpBy": "Insulin Drawn Up By",
+        "insulinAdministeredBy": "Insulin Administered By",
+        "medicationMonitoredBy": "Medication Monitored By",
+        "a1cBy": "A1c By",
+        "monitoredBy": "Monitored By",
+        "SecondaryBleed": "Secondary Bleed"
+      }
+    },
+    {
+      "type": "date",
+      "options": {
+        "onsetDate": "Diabetes Onset Date",
+        "insulinDate": " On Insulin since",
+        "date": "Most Recent FBS or BS Date"
+      }
+    },
+    {
+      "type": "dropdown",
+      "options": {
+        "bloodSugarFreq": "Blood Sugar Frequency",
+        "timesPer": "Times Per"
+      }
+    }
+  ],
+  "clhhmed_M1630_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1630": "Ostomy for Bowel Elimination: Does this patient have an ostomy for bowel elimination that (within the last 14 days): a) was related to an inpatient facility stay, or b) necessitated a change in medical or treatment regimen ?"
+      }
+    }
+  ],
+  "clskldcmn_NutritionalHealthScreening_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "isNA": "Not Applicable",
+        "npf": "No Problem Found",
+        "isUnintentionalWeightLoss": "Unintentional Weight Loss > 10lbs in 3 Months",
+        "isDrinks3OrMoreAlcoholicBeverages": "Drinks 3 or More Alcoholic Beverages almost every day",
+        "isEatsFewerThan2MealsPerDay": "Eats Fewer Than 2 Meals Per Day",
+        "isEmotionalIssuesEatingDisorder": "Emotional Issues / Eating Disorder",
+        "isLimitedAccessToFood": "Limited Access to Food",
+        "isChewingAndOrSwallowingProblems": "Chewing and/or Swallowing Problems",
+        "isHasanOpen": "Has an Open",
+        "isDecubitus": "Has an Open Decubitus Ulcer",
+        "isUlcer": "Has an Open Ulcer",
+        "isBurn": "Has an Open Burn",
+        "isWound": "Has an Open Wound",
+        "isUnableToCookShopFeedSelfIndependently": "Unable to Cook/Shop/Feed Self Independently",
+        "isEatsFewerThan23ServingsOfFruitsVegetables": "Eats Fewer Than 2-3 Servings of Fruits/Vegetables a day",
+        "isFrequentDiarrheaConstipationProblems": "Frequent Diarrhea/Constipation Problems",
+        "isTakes3OrMorePrescribed": "Takes 3 or More Prescribed or over-the-counter drugs a day",
+        "isEatsAloneMostOfTheTime": "Eats Alone Most of the Time",
+        "overUnderWeightBy10": "Over/Under Weight by 10% ",
+        "nonCompliantWithPrescribedDiet": "Non-Compliant with Prescribed Diet"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "total": "Total Score",
+        "txtweightChangeinLast6Mos": "Weight Change in Last 6 Months",
+        "txtavgFluidIntake": "Average Fluid Intake(8 oz. Glasses/Day)",
+        "txtmealsPreparedBy": "Meals Prepared By"
+      }
+    },
+    {
+      "type": "radio",
+      "options": {
+        "lostorGained": "Lost or Gained"
+      }
+    }
+  ],
+  "clskldcmn_NutritionalRequirements_2_0": [
+    {
+      "type": "array",
+      "options": {
+        "nutritionalRequirements": "Nutritional Requirements"
+      }
+    }
+  ],
+  "clskldcmn_EnteralFeedings_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "isNA": "Not Applicable",
+        "npf": "No Problem Found",
+        "isNasogastric": "Nasogastric",
+        "isGastrostomy": "Gastrostomy",
+        "isJejunostomy": "Jejunostomy",
+        "isBolus": "Bolus",
+        "isContinuous": "Continuous",
+        "isOther": "Other",
+        "isPump": "Pump"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "txtOther": "Other Specify",
+        "txtPump": "Pump Specify",
+        "feedingsType": "Feedings Type (amt/rate)",
+        "flushProtocol": "Flush Protocol (amt/specify)",
+        "dressingSiteCare": "Dressing / Site Care",
+        "performedBy.otherDesc": "Performed By Other",
+        "comments": "Instructions/Comments"
+      }
+    },
+    {
+      "type": "radio",
+      "options": {
+        "performedBy.value": "Performed By"
+      }
+    }
+  ],
+  "clhhmed_C0100_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "C0100": "Should Brief Interview for Mental Status (C0200-C0500) be Conducted?"
+      }
+    }
+  ],
+  "clhhmed_C0200_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "C0200": "Repetition of Three Words"
+      }
+    }
+  ],
+  "clhhmed_C0300_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "C0300_A": "Able to report correct year",
+        "C0300_B": "Able to report correct month",
+        "C0300_C": "Able to report correct day of the week"
+      }
+    }
+  ],
+  "clhhmed_C0400_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "C0400_A": "Able to recall “sock”",
+        "C0400_B": "Able to recall “blue”",
+        "C0400_C": "Able to recall “bed”"
+      }
+    }
+  ],
+  "clhhmed_C0500_1_0": [
+    {
+      "type": "text",
+      "options": {
+        "TotalScore": "BIMS Summary Score"
+      }
+    }
+  ],
+  "clhhmed_C1310_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "C1310_A": "Acute Onset of Mental Status Change",
+        "C1310_B": "Inattention",
+        "C1310_C": "Disorganized Thinking",
+        "C1310_D": "Altered Level of Consciousness"
+      }
+    }
+  ],
+  "clhhmed_D0150_1_0": [
+    {
+      "type": "dropdown",
+      "options": {
+        "D0150.D0150_A1": "Little interest or pleasure in doing things - Symptom Presence",
+        "D0150.D0150_A2": "Little interest or pleasure in doing things - Symptom Frequency",
+        "D0150.D0150_B1": "Feeling down, depressed, or hopeless - Symptom Presence",
+        "D0150.D0150_B2": "Feeling down, depressed, or hopeless - Symptom Frequency",
+        "D0150.D0150_C1": "Trouble falling or staying asleep, or sleeping too much - Symptom Presence",
+        "D0150.D0150_C2": "Trouble falling or staying asleep, or sleeping too much - Symptom Frequency",
+        "D0150.D0150_D1": "Feeling tired or having little energy - Symptom Presence",
+        "D0150.D0150_D2": "Feeling tired or having little energy - Symptom Frequency",
+        "D0150.D0150_E1": "Poor appetite or overeating - Symptom Presence",
+        "D0150.D0150_E2": "Poor appetite or overeating - Symptom Frequency",
+        "D0150.D0150_F1": "Feeling bad about yourself – or that you are a failure or have let yourself or your family down - Symptom Presence",
+        "D0150.D0150_F2": "Feeling bad about yourself – or that you are a failure or have let yourself or your family down - Symptom Frequency",
+        "D0150.D0150_G1": "Trouble concentrating on things, such as reading the newspaper or watching television - Symptom Presence",
+        "D0150.D0150_G2": "Trouble concentrating on things, such as reading the newspaper or watching television - Symptom Frequency",
+        "D0150.D0150_H1": "Moving or speaking so slowly that other people could have noticed. Or the opposite – being so fidgety or restless that you have been moving around a lot more than usual - Symptom Presence",
+        "D0150.D0150_H2": "Moving or speaking so slowly that other people could have noticed. Or the opposite – being so fidgety or restless that you have been moving around a lot more than usual - Symptom Frequency",
+        "D0150.D0150_I1": "Thoughts that you would be better off dead, or of hurting yourself in some way - Symptom Presence",
+        "D0150.D0150_I2": "Thoughts that you would be better off dead, or of hurting yourself in some way - Symptom Frequency"
+      }
+    }
+  ],
+  "clhhmed_D0160_1_0": [
+    {
+      "type": "text",
+      "options": {
+        "totalSeverityScore": "Total Severity Score"
+      }
+    }
+  ],
+  "clhhmed_D0700_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "D0700": "Social Isolation - How often do you feel lonely or isolated from those around you?"
+      }
+    }
+  ],
+  "clskldcmn_MentalStatus_1_0": [
+    {
+      "type": "array",
+      "options": {
+        "mentalStatus": "Mental Status"
+      }
+    }
+  ],
+  "clskldcmn_NeuroEmotionalBehavioral_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "isNotApplicable": "Not Applicable",
+        "isNpf": "No Problem Found",
+        "isPerral": "PERRLA",
+        "isHeadache": "Headache",
+        "isDizziness": "Dizziness",
+        "isOther": "Other",
+        "isUnequalGrip": "Unequal Grip",
+        "isUeWeakness": "UE Weakness",
+        "isLeWeakness": "LE Weakness",
+        "isTremors": "Tremors",
+        "isFineMotorChange": "Fine Motor Change",
+        "isGrossMotorChange": "Gross Motor Change",
+        "isReceptiveAphasia": "Receptive Aphasia",
+        "isExpressiveAphasia": "Expressive Aphasia",
+        "isUnequalPupils": "Unequal Pupils R/L"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "otherDesc": "Other Specify",
+        "locationDesc": "Location Specify",
+        "frequencyDesc": "Frequency Specify"
+      }
+    },
+    {
+      "type": "array",
+      "options": {
+        "affectList": "Affect",
+        "sleepRestList": "Sleep/Rest",
+        "memoryList": "Memory"
+      }
+    },
+    {
+      "type": "dropdown",
+      "options": {
+        "dominantSide": "Dominant Side"
+      }
+    }
+  ],
+  "clskldcmn_PsychosocialProblems_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "isNotApplicable": "Not Applicable",
+        "isNpf": "No Problem Found",
+        "isAngry": "Angry",
+        "isDifficultyCoping": "Difficulty Coping",
+        "isIndecisive": "Indecisive",
+        "isMania": "Mania",
+        "isDisorganized": "Disorganized",
+        "isHallucinations": "Hallucinations",
+        "isLackConcentration": "Lack of Concentration",
+        "isDiscouraged": "Discouraged",
+        "isFlatAffect": "Flat Affect",
+        "isWithdrawn": "Withdrawn",
+        "isOther": "Other",
+        "isDepressed": "Depressed",
+        "isLearningBarier": "Learning Barrier",
+        "isLanguageBarrier": "Language Barrier",
+        "isUnableRead": "Language Barrier -Unable to Read",
+        "isUnableWrite": "Language Barrier -Unable to Write",
+        "isNeedsInterpreter": "Language Barrier -Needs Interpreter",
+        "isPhysical": "Learning Barrier -Physical",
+        "isPsychosocial": "Learning Barrier -Psychosocial",
+        "isMental": "Learning Barrier -Mental",
+        "isUnableReadWrite": "Learning Barrier -Unable to Read/Write",
+        "isFunctional": "Learning Barrier -Functional",
+        "isSpiritualCultural": "Spiritual/Cultural implications that impact care",
+        "spiritualResourcePhoneNoDesc": "Spiritual Resource Phone No",
+        "explainDesc": "Explain",
+        "isInabilityToCope": "Inability to cope with altered health status as evidenced by:",
+        "isLackMotivation": "Lack of Motivation",
+        "isSleepRest": "Sleep/Rest",
+        "isInabilityRecognizeProblems": "Inability to Recognize Problems",
+        "isAdequate": "Sleep/Rest - Adequate",
+        "isInadequate": "Sleep/Rest - Inadequate",
+        "isUnrealisticExpectations": "Unrealistic Expectations",
+        "isDenialProblems": "Denial of Problems",
+        "isExplainSleepRest": "Sleep/Rest - Explain",
+        "isInappropriateReasonCaregiverClinician": "Inappropriate Reason for Caregiver/Clinician",
+        "isEvidenceAbuseNeglectExploitation": "Evidence of Abuse/Neglect/Exploitation",
+        "isInappropriateFollowThroughPast": "Inappropriate Follow Through - Past",
+        "isPotential": "Evidence - Potential",
+        "isActual": "Evidence - Actual",
+        "isVerbalEmotional": "Evidence - Verbal/Emotional",
+        "isEvidenceOfAbuseDataPhysical": "Evidence of Abuse Data - Physical",
+        "isFinancial": "Evidence - Financial",
+        "isEvidenceOfAbuseDataOther": "Evidence of Abuse Data - Other"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "otherDesc": "Other Specify",
+        "treatmentDesc": "Treatment Specify",
+        "primarLanguageDesc": "Primary Language Specify",
+        "educationLevelDesc": "Education Level",
+        "deficitsDesc": "Deficits",
+        "describeAboveAbnormalFindingDesc": "Describe Above Abnormal Finding",
+        "explainSleepRestDesc": "Explain Sleep/Rest",
+        "evidenceOfAbuseDataOtherDesc": "Evidence of Abuse Data - Other Description"
+      }
+    },
+    {
+      "type": "array",
+      "options": {
+        "copingChangeList": "Coping with change",
+        "inappropriateResponseList": "Inappropriate response to"
+      }
+    },
+    {
+      "type": "radio",
+      "options": {
+        "depressedFrom": "Depressed From"
+      }
+    }
+  ],
+  "clhhmed_M1700_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1700": "Cognitive Functioning"
+      }
+    }
+  ],
+  "clhhmed_M1710_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1710": "When Confused"
+      }
+    }
+  ],
+  "clhhmed_M1720_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1720": "When Anxious"
+      }
+    }
+  ],
+  "clhhmed_M1740_1_0": [
+    {
+      "type": "array",
+      "options": {
+        "m1740": "Cognitive, behavioral and psychiatric symptoms that are demonstrated atleast once a week"
+      }
+    },
+    {
+      "type": "checkbox",
+      "options": {
+        "isM1740_Non": "None of the above behaviours demonstrated"
+      }
+    }
+  ],
+  "clhhmed_M1745_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1745": "Frequency of Disruptive Behavior Symptoms"
+      }
+    }
+  ],
+  "clhhmed_M1800_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1800": "Grooming: Current ability to tend safely to personal hygiene needs"
+      }
+    }
+  ],
+
+  "clhhmed_M1810_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1810": "Current Ability to Dress Upper Body: Safely (with or without dressing aids)including undergarments, pullovers, front-opening shirts and blouses, managing zippers, buttons and snaps:"
+      }
+    }
+  ],
+
+  "clhhmed_M1820_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1820": "Current Ability to Dress Lower Body: safely(with or without dressing aids)including undergarments, slacks, socks or nylons, shoes:"
+      }
+    }
+  ],
+
+  "clhhmed_M1830_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1830": "Bathing: Current ability to wash entire body safely. Excludes grooming"
+      }
+    }
+  ],
+
+  "clhhmed_M1840_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1840": "Toilet Transferring: Current ability to get to and from the toilet or bedside commode safely and transfer on and off toilet/commode."
+      }
+    }
+  ],
+
+  "clhhmed_M1845_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1845": "Toileting Hygiene: Current ability to maintain perineal hygiene safely, adjust clothes and/or incontinence pads before and after using toilet, commode, bedpan, urinal. If managing ostomy, includes cleaning area around stoma, but not managing equipment."
+      }
+    }
+  ],
+
+  "clhhmed_M1850_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1850": "Transferring: Current ability to move safely from bed to chair, or ability to turn and position self in bed if patient is bedfast."
+      }
+    }
+  ],
+
+  "clhhmed_M1860_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1860": "Ambulation/Locomotion: Current ability to walk safely, once in a standing position, or use a wheelchair, once in a seated position, on a variety of surfaces"
+      }
+    }
+  ],
+
+  "clhhmed_M1870_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m1870": "Feeding or Eating: Current ability to feed self meals and snacks safely. Note: This refers only to the process of eating, chewing and swallowing, not preparing the food to be eaten."
+      }
+    }
+  ],
+  "clskldcmn_TugAssessment_1_0": [
+    {
+      "type": "text",
+      "options": {
+        "tugAssessmentDesc": "Tug Assessment"
+      }
+    }
+  ],
+  "clskldcmn_Musculoskeletal_2_0": [
+    {
+      "type": "array",
+      "options": {
+        "musculoskeletals": "Musculoskeletal Problems"
+      }
+    },
+    {
+      "type": "checkbox",
+      "options": {
+        "isOther": "Other Musculoskeletal Problem",
+        "isNotAssessed": "Not Assessed",
+        "npf": "No Problem Found"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "otherDesc": "Other Musculoskeletal Problem Description",
+        "notAssessedDesc": "Not Assessed Description",
+        "musculoskeletalNotes": "Musculoskeletal Notes"
+      }
+    }
+  ],
+  "clhhmed_N0415_1_0": [
+    {
+      "type": "dropdown",
+      "options": {
+        "isTaking.N0415_Z": "None of the above taking",
+        "isTaking.N0415_A": "Antipsychotic - Is Taking?",
+        "isTaking.N0415_E": "Anticoagulant - Is Taking?",
+        "isTaking.N0415_F": "Antibiotic - Is Taking?",
+        "isTaking.N0415_H": "Opioid - Is Taking?",
+        "isTaking.N0415_I": "Antiplatelet - Is Taking?",
+        "isTaking.N0415_J": "Hypoglycemic - Is Taking?",
+        "indicationNoted.N0415_A": "Antipsychotic - Indication Noted?",
+        "indicationNoted.N0415_E": "Anticoagulant - Indication Noted?",
+        "indicationNoted.N0415_F": "Antibiotic - Indication Noted?",
+        "indicationNoted.N0415_H": "Opioid - Indication Noted?",
+        "indicationNoted.N0415_I": "Antiplatelet - Indication Noted?",
+        "indicationNoted.N0415_J": "Hypoglycemic - Indication Noted?"
+      }
+    }
+  ],
+  "clhhmed_M2001_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "M2001": "Drug Regimen Review: Did a complete drug regimen review identify potential clinically significant medication issues?"
+      }
+    }
+  ],
+
+  "clhhmed_M2003_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "M2003": "Medication Follow-up: Did the agency contact a physician (or physician-designee) by midnight of the next calendar day and complete prescribed/recommended actions in response to the identified potential clinically significant medication issues?"
+      }
+    }
+  ],
+
+  "clhhmed_M2010_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "M2010": "Patient/Caregiver High Risk Drug Education: Has the patient/caregiver received instruction on special precautions for all high-risk medications (such as hypoglycemics, anticoagulants, etc.) and how and when to report problems that may occur?"
+      }
+    }
+  ],
+
+  "clhhmed_M2020_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m2020": "Management of Oral Medications: Patient's current ability to prepare and take all oral medications reliably and safely, including administration of the correct dosage at the appropriate times/intervals. Excludes injectable and IV medications."
+      }
+    }
+  ],
+
+  "clhhmed_M2030_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m2030": "Management of Injectable Medications: Patient's current ability to prepare and take all prescribed injectable medications reliably and safely, including administration of correct dosage at the appropriate times/intervals. Excludes IV medications."
+      }
+    }
+  ],
+  "clskldcmn_InfusionTherapy_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "isNotApplicable": "Not Applicable",
+        "isNpf": "No Problem Found",
+        "isIVCareProvided": "IV Care Provided",
+        "isVenipunctureIVStart": "Venipuncture for IV Start",
+        "isSiteDressingChange": "Site Dressing Change",
+        "isExtensionTubingChange": "Extension Tubing Change",
+        "isInfusionStartFlush": "Infusion Start Flush"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "purposeIntravenousOtherDesc": "Other Specify Purpose of Intravenous Access",
+        "catheterSizeDesc": "Catheter Size Specify",
+        "otherTypeBrandDesc": "Other Type/Brand Specify",
+        "pumpOther": "Other Specify Pump",
+        "pumpSizeGaughDesc": "Pump Size/Gauge/Length Specify",
+        "pumpInsertionSiteDesc": "Pump Insertion Site Specify",
+        "flushSolutionFrequencyDesc": "Flush Solution Frequency",
+        "catheterLengthDesc": "Catheter Length cm/in",
+        "armCircumferenceDesc": "Arm Circumference cm/in",
+        "externalCatheterLengthDesc": "External Catheter Length",
+        "dressingChangeFreqDesc": "Dressing Change Frequency",
+        "injectionCapChange": "Injection Cap Change Specify",
+        "performedByOtherDesc": "Performed By Other Specify",
+        "performedByNotesDesc": "Performed By Notes",
+        "locationDesc": "Venipuncture Location",
+        "devicedUsedDesc": "Venipuncture Device Used",
+        "attemptsDesc": "Venipuncture Attempts",
+        "siteDressingChangeDesc": "Site Dressing Change Description",
+        "extensionTubingChangeDesc": "Extension Tubing Change Description",
+        "infusionStartFlushDesc": "Infusion Start Flush Description"
+      }
+    },
+    {
+      "type": "array",
+      "options": {
+        "purposeIntravenousList": "Purpose of Intravenous Access",
+        "typeList": "Type of Intravenous Access",
+        "siteAssessmentList": "Site Assessment"
+      }
+    },
+    {
+      "type": "radio",
+      "options": {
+        "ivData": "IV Data",
+        "lumens": "Lumens",
+        "pump": "Pump",
+        "sterileClean": "Sterile/Clean",
+        "performedBy": "Performed By"
+      }
+    },
+    {
+      "type": "date",
+      "options": {
+        "pumpDate": "Pump Date"
+      }
+    }
+  ],
+  "clhhmed_M2102_1_0": [
+    {
+      "type": "radio",
+      "options": {
+        "m2102": "Types and Sources of Assistance - Supervision and safety"
+      }
+    }
+  ],
+  "clhhmed_M2200_1_0": [
+    {
+      "type": "checkbox",
+      "options": {
+        "isNa": "Not Applicable"
+      }
+    },
+    {
+      "type": "text",
+      "options": {
+        "numberOfTherapy": "Number of therapy visits planned"
+      }
+    }
+  ],
+  "clskldcmn_POCAcceptance_1_0": [
+    {
+      "type": "text",
+      "options": {
+        "pocAcceptanceDesc": "Description of the Plan of Care Acceptance"
+      }
+    }
+  ],
+  "clskldcmn_AssessmentSummary_1_0": [
+    {
+      "type": "text",
+      "options": {
+        "assessmentSummaryNote": "Description of the Assessment Summary"
+      }
+    }
+  ]
+}

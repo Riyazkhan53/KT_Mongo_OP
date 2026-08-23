@@ -1,0 +1,373 @@
+{
+  "_id" : ObjectId("63fc4f9c3cc6410f83cc6322"),
+  "template_id" : "100000040",
+  "name" : "Incident Report Form",
+  "co" : [
+    {
+      "lib" : "clcmn",
+      "cid" : "DocHeader",
+      "ver" : "2.1",
+      "page" : "header",
+      "init" : null,
+      "edeps" : [
+        "chart.profile",
+        "kndTemplate",
+        "encounter"
+      ],
+      "cdeps" : null,
+      "ruleSets" : []
+    },
+    {
+      "lib" : "clskldcmn",
+      "cid" : "PatientInformation",
+      "ver" : "4.0",
+      "edeps" : [
+        "chart.profile",
+        "chart.periods",
+        "chart.payers",
+        "encounter",
+        "carePeriod"
+      ],
+      "cdeps" : null,
+      "ruleSets" : [],
+      "_meta" : {
+        "doc_date" : "completedOn",
+        "pri_provider_id" : "completed_By._id",
+        "pri_provider_name" : "completed_By.name",
+        "doc_assigned_user_id" : "completed_By.doc_assigned_user_id",
+        "doc_assigned_user_first_name" : "completed_By.doc_assigned_user_first_name",
+        "doc_assigned_user_last_name" : "completed_By.doc_assigned_user_last_name",
+        "doc_assigned_user_credential" : "completed_By.doc_assigned_user_credential",
+        "is_incident_form" : "isIncident"
+      },
+      "rtu" : NumberInt(1),
+      "init" : {
+        "isIncident" : NumberInt(1)
+      }
+    },
+    {
+      "lib" : "clskldcmn",
+      "cid" : "IncidentReportForm",
+      "ver" : "1.0",
+      "edeps" : [
+        "chart.profile",
+        "chart.address",
+        "caregiver"
+      ]
+    },
+    {
+      "lib" : "clcmn",
+      "cid" : "DocumentAttachment",
+      "ver" : "1.0",
+      "page" : "6",
+      "init" : null,
+      "edeps" : [
+        "chart.profile",
+        "pal.sn.soc.clcmn.DocumentAttachment",
+        "docTags",
+        "docFolders",
+        "docCategory"
+      ],
+      "cdeps" : [],
+      "ruleSets" : [],
+      "chart_map" : {
+        "document" : "documents"
+      }
+    },
+    {
+      "lib" : "clskldcmn",
+      "cid" : "Signature",
+      "ver" : "14.0",
+      "edeps" : []
+    }
+  ],
+  "linkedTemplates" : null,
+  "edeps" : [
+    {
+      "res" : "chart",
+      "data" : "profile,payers,periods,address"
+    },
+    {
+      "res" : "dx"
+    },
+    {
+      "res" : "caregiver"
+    },
+    {
+      "res" : "provider"
+    },
+    {
+      "res" : "docTags"
+    },
+    {
+      "res" : "docFolders"
+    },
+    {
+      "res" : "pal.sn.soc.clcmn.DocumentAttachment"
+    },
+    {
+      "res" : "encounter"
+    },
+    {
+      "res" : "carePeriod"
+    },
+    {
+      "res" : "docCategory"
+    }
+  ],
+  "category" : NumberInt(1),
+  "purpose" : "fm.incidentreport",
+  "rules" : {
+    "com#PatientInformation#rule1A" : {
+      "eval" : [
+        "EQ",
+        "_.clskldcmn_PatientInformation_4_0.completed_By",
+        ""
+      ]
+    },
+    "com#PatientInformation#rule1B" : {
+      "eval" : [
+        "EQ",
+        "_.clskldcmn_PatientInformation_4_0.completed_By.name",
+        "--, --"
+      ]
+    },
+    "com#PatientInformation#rule1" : {
+      "eval" : [
+        "OR",
+        "out.com#PatientInformation#rule1A",
+        "out.com#PatientInformation#rule1B"
+      ],
+      "action" : {
+        "print" : {
+          "message" : "Completed By (Clinician) Cannot be blank",
+          "fieldInfo" : "",
+          "printType" : "error"
+        }
+      }
+    },
+    "com#OrderDigitalSignature#rule1A" : {
+      "eval" : [
+        "EQ",
+        "_.clskldcmn_OrderDigitalSignature_1_0.approvedBy",
+        "Clinician Sign"
+      ]
+    },
+    "com#OrderDigitalSignature#rule1B" : {
+      "eval" : [
+        "EQ",
+        "_.clskldcmn_OrderDigitalSignature_1_0.caregiver.firstName",
+        ""
+      ]
+    },
+    "com#OrderDigitalSignature#rule1" : {
+      "eval" : [
+        "AND",
+        "out.com#OrderDigitalSignature#rule1A",
+        "out.com#OrderDigitalSignature#rule1B"
+      ],
+      "action" : {
+        "print" : {
+          "message" : "Signed Staff/Clinician - should not be blank.",
+          "fieldInfo" : "",
+          "printType" : "error"
+        }
+      }
+    },
+    "com#PatientInformation#rule2" : {
+      "eval" : [
+        "DEQ",
+        "_.clskldcmn_PatientInformation_4_0.completedOn",
+        ""
+      ],
+      "action" : {
+        "print" : {
+          "message" : "Completed Date Cannot be blank",
+          "fieldInfo" : "",
+          "printType" : "error"
+        }
+      }
+    }
+  },
+  "ruleSets" : {
+    "submit" : [
+      "com#PatientInformation#rule1",
+      "com#PatientInformation#rule2"
+    ]
+  },
+  "scope" : NumberInt(3),
+  "doc_deps" : {},
+  "version" : "1.0",
+  "layout" : null,
+  "createdOn" : ISODate("2023-01-01T00:00:00.000+0000"),
+  "modifiedOn" : ISODate("2025-03-05T06:54:53.352+0000"),
+  "_meta" : {
+    "sf_locked" : {
+      "approve_on" : "@timestamp",
+      "approve_by" : "@user_id",
+      "version" : "#Version",
+      "approve_by_name" : "@user_name",
+      "status" : "#Status"
+    },
+    "sf_corrections_awaited" : {
+      "send_for_correction_on" : "@timestamp",
+      "send_for_correction_by" : "@user_id",
+      "send_for_correction_by_name" : "@user_name",
+      "status" : "#Status"
+    },
+    "sf_qa_pending" : {
+      "init_submit_on" : "@timestamp",
+      "init_submit_by" : "@user_id",
+      "init_submit_by_name" : "@user_name",
+      "last_submit_on" : "@timestamp",
+      "last_submit_by" : "@user_id",
+      "last_submit_by_name" : "@user_name",
+      "doc_id" : "#Id",
+      "status" : "#Status",
+      "submit_count" : "#submit_count",
+      "version" : "#Version"
+    },
+    "sf_unlocked" : {
+      "approve_on" : null,
+      "approve_by" : null,
+      "approve_by_name" : null,
+      "status" : "#Status",
+      "pdf_file_path" : null
+    },
+    "sf_submission_undone" : {
+      "status" : "#Status"
+    }
+  },
+  "lob" : [
+    ""
+  ],
+  "sub_category" : NumberInt(0),
+  "multiplicity" : NumberInt(3),
+  "view_ht" : "90",
+  "view_wd" : "90",
+  "fuid" : NumberInt(144),
+  "oldFormId" : "SF-19",
+  "actions" : [
+    {
+      "label" : "Submit",
+      "cls" : "primary",
+      "actionType" : NumberInt(11),
+      "evnt" : "evt_sf_submitted",
+      "init" : NumberInt(1),
+      "icon" : "submit",
+      "status" : "submitted",
+      "state" : [
+        "open",
+        "under-correction"
+      ],
+      "perms" : [
+        NumberInt(1054)
+      ],
+      "knd_mode" : NumberInt(1)
+    },
+    {
+      "label" : "Undo Submit",
+      "cls" : "error",
+      "actionType" : NumberInt(12),
+      "evnt" : "evt_sf_undo_submitted",
+      "icon" : "undo",
+      "status" : "open",
+      "state" : [
+        "submitted"
+      ],
+      "perms" : [
+        NumberInt(1055)
+      ],
+      "knd_mode" : NumberInt(0)
+    },
+    {
+      "label" : "Approve",
+      "cls" : "primary",
+      "actionType" : NumberInt(14),
+      "evnt" : "evt_sf_accepted",
+      "status" : "approve",
+      "state" : [
+        "submitted"
+      ],
+      "perms" : [
+        NumberInt(1020)
+      ],
+      "knd_mode" : NumberInt(2)
+    },
+    {
+      "label" : "Undo Approve",
+      "cls" : "error",
+      "actionType" : NumberInt(15),
+      "evnt" : "evt_sf_undo_accepted",
+      "status" : "submitted",
+      "state" : [
+        "approved"
+      ],
+      "perms" : [
+        NumberInt(1031)
+      ],
+      "knd_mode" : NumberInt(0)
+    },
+    {
+      "label" : "Send for Correction",
+      "cls" : "secondary",
+      "actionType" : NumberInt(13),
+      "evnt" : "evt_sf_rejected",
+      "status" : "under-correction",
+      "state" : [
+        "submitted"
+      ],
+      "perms" : [
+        NumberInt(1056)
+      ],
+      "knd_mode" : NumberInt(2)
+    },
+    {
+      "label" : "Print",
+      "cls" : "secondary",
+      "actionType" : NumberInt(18),
+      "default" : NumberInt(1),
+      "sec" : NumberInt(1),
+      "icon" : "print",
+      "state" : [
+        "all"
+      ],
+      "perms" : [
+        NumberInt(1057)
+      ],
+      "knd_mode" : NumberInt(0)
+    },
+    {
+      "label" : "Audit Logs",
+      "cls" : "secondary",
+      "actionType" : NumberInt(26),
+      "default" : NumberInt(1),
+      "sec" : NumberInt(1),
+      "icon" : "logs",
+      "state" : [
+        "all"
+      ],
+      "perms" : [
+        NumberInt(0)
+      ],
+      "knd_mode" : NumberInt(0)
+    },
+    {
+      "label" : "Delete",
+      "cls" : "error",
+      "actionType" : NumberInt(17),
+      "evnt" : "evt_sf_deleted",
+      "sec" : NumberInt(1),
+      "default" : NumberInt(1),
+      "icon" : "delete",
+      "state" : [
+        "open"
+      ],
+      "perms" : [
+        NumberInt(1019)
+      ],
+      "knd_mode" : NumberInt(0)
+    }
+  ],
+  "init_state" : "open"
+}

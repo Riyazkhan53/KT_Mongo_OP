@@ -1,0 +1,740 @@
+[
+{
+  purpose: "fm.std.SensoryProcessingMeasure",
+  docDesc: "SPM: Sensory Processing Measure",
+  templateId: "100000142",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.SensoryProfileAdolecent",
+  docDesc: "Sensory Profile - Adolescent/Adult (11+ years)",
+  templateId: "100000162",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.ReceptiveOneWordPictureVocabularyTest-4",
+  docDesc: "ROWVT-4- Spanish:Receptive One-Word Picture Vocabulary Test, Fourth Edition",
+  templateId: "100000163",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.CELF",
+  docDesc: "CELF (AGE 5 - 8)",
+  templateId: "100000171",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.berg",
+  docDesc: "BERG - Balance Scale",
+  templateId: "100000173",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.dynamicgaitindex",
+  docDesc: "Dynamic Gait Index  ",
+  templateId: "100000174",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.dayc-2",
+  docDesc: "Developmental Assessment of Young Children 2nd Edition (DAYC-2)",
+  templateId: "100000175",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.SensoryProfileInfant",
+  docDesc: "Sensory Profile-2 Infant (birth-6 months)",
+  templateId: "100000167",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.RollEvaluatioonOfActivitiesOfLife",
+  docDesc: "The Real - The Roll Evaluation of Activities of Life",
+  templateId: "100000168",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.ArizonaArticulationAndPhonologyScale-4",
+  docDesc: "Arizona 4: Arizona Articulation and Phonology Scale, Fourth Edition",
+  templateId: "100000169",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.TinettiPerformanceOrientedMobilityAssessment",
+  docDesc: "Tinetti Performance Oriented Mobility Assessment",
+  templateId: "100000170",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.GoldmanFristoeTEstOfArticulation-3",
+  docDesc: "GFTA-3: Goldman-Fristoe Test of Articulation, Third Edition",
+  templateId: "100000176",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.GrossMotorFunctionMeasure-88",
+  docDesc: "GMFM-88: Gross Motor Function Measure-88 item",
+  templateId: "100000177",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.Modified6MinuteWalkTest",
+  docDesc: "M6MW Test: Modified 6 Minute Walk Test",
+  templateId: "100000178",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.StutteringSeverityInstrument-4",
+  docDesc: "SSI-4: Stuttering Severity Instrument, Fourth Edition ",
+  templateId: "100000179",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.SpanishPreschoolArticulationTest",
+  docDesc: "SPAT - Spanish Preschool Articulation test",
+  templateId: "100000180",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.TimedUpAndGoInChildren",
+  docDesc: "TUG-IC: Timed Up and Go in Children",
+  templateId: "100000181",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.CELF-4Spanish",
+  docDesc: "CELF - 4 Spanish (Ages 9 - 21) Clinical Evaluation of Language Fundamentals Spanish Edition",
+  templateId: "100000182",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.PediatricEvaluationOfDisabilityInventory",
+  docDesc: "PEDI: Pediatric Evaluation of Disability Inventory",
+  templateId: "100000183",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.SocialLanguageDevelopmentTestAdolescent",
+  docDesc: "Social Language Development Test Adolescent",
+  templateId: "100000184",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.PLS-5",
+  docDesc: "PLS - 5",
+  templateId: "100000185",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.PDMS-2",
+  docDesc: "PDMS-2: Peabody Developmental Motor Scales, Second Edition ",
+  templateId: "100000186",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.OWLS-2",
+  docDesc: "OWLS II: Oral and Written Language Scales",
+  templateId: "100000187",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.fcpRfunctional",
+  docDesc: "FCP-R: Functional Communication Profile-Revised",
+  templateId: "100000188",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.klpa3khan",
+  docDesc: "KLPA-3 Khan- Lewis Phonological Analysis",
+  templateId: "100000189",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.sensoryprofile2child",
+  docDesc: "Sensory Profile-2  Child (3-14 years)",
+  templateId: "100000190",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celf5ages5-8new",
+  docDesc: "CELF 5 Ages 5-8_New",
+  templateId: "100000191",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.bedsideswallowexam",
+  docDesc: "Bedside Swallow Exam",
+  templateId: "100000192",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celf4clinicaleval",
+  docDesc: "CELF - 4 (Age 9-21) Clinicial Evaluación de los Fundamentos del Idioma",
+  templateId: "100000193",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.arizon3",
+  docDesc: "Arizona 3: Arizona Articulation Proficiency Scale, Third Edition",
+  templateId: "100000194",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.bot2",
+  docDesc: "BOT-2 Bruininks-Oseretsky Test of Motor Proficiency",
+  templateId: "100000195",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.bapa",
+  docDesc: "Bilingual Articulation Phonology Assessment (BAPA)",
+  templateId: "100000196",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.augmentativeandAlternativecommprofile",
+  docDesc: "Augmentative & Alternative Communication Profile",
+  templateId: "100000197",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.receptiveonewordpicvocbularytest",
+  docDesc: "Receptive One- word Picture Vocabulary Test",
+  templateId: "100000198",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.pls5",
+  docDesc: "PLS - 5 Spanish Preschool Language Scales 5th Edition Spanish",
+  templateId: "100000199",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.capp",
+  docDesc: "CAAP: Clinical Assessment of Articulation and Phonology",
+  templateId: "100000200",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.pedicat",
+  docDesc: "PEDI-CAT: Pediatric Evaluation of Disability Inventory-Computer Adaptive Test ",
+  templateId: "100000201",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.expressivevocabularytest",
+  docDesc: "Expressive Vocabulary Test",
+  templateId: "100000202",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.aims",
+  docDesc: "Alberta Infant Motor Scale (AIMS)",
+  templateId: "100000203",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.sensoryprofile2short",
+  docDesc: "Sensory Profile-2 Short (3-4 years) ",
+  templateId: "100000204",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.stutteringseverityinstrument",
+  docDesc: "Stuttering Severity Instrument (SSI)",
+  templateId: "100000206",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celf4ages5-8",
+  docDesc: "CELF 4 ages 5-8 (Clinical Evaluation of Language Fundamentals)",
+  templateId: "100000207",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.cape",
+  docDesc: "CAPE: Children's Assessment of Participation and Enjoyment (CAPE) and (PAC)",
+  templateId: "100000208",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.sensoryprofile2toddler",
+  docDesc: "Sensory Profile-2 Toddler (7-35 months) - New",
+  templateId: "100000209",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.peabodypicturevocabularytest",
+  docDesc: "Peabody Picture Vocabulary Test(PPVT - 3)",
+  templateId: "100000210",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.cpac-s",
+  docDesc: "CPAC - S : Contextual Probes of Articulation Competence - Spanish",
+  templateId: "100000211",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.SPAT",
+  docDesc: "Spanish Preschool Articulation Test (SPAT)",
+  templateId: "100000212",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.sensoryprofile",
+  docDesc: "SensoryProfile(3-11years) ",
+  templateId: "100000213",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.caap2",
+  docDesc: "CAAP-2: Clinical Assessment of Articulation and Phonology",
+  templateId: "100000214",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celfpreschool-2",
+  docDesc: "CELF Preschool- 2: Clinical Evaluation of Language Fundamentals Preschool-2",
+  templateId: "100000215",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celf5ages5-8",
+  docDesc: "CELF 5 Ages 5-8",
+  templateId: "100000216",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.bot2brief",
+  docDesc: "BOT-2 Brief",
+  templateId: "100000217",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.reel3",
+  docDesc: "REEL -3 : Receptive - Expressive Emergent Language Test, Third Edition",
+  templateId: "100000218",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.tops3",
+  docDesc: "TOPS-3",
+  templateId: "100000219",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.told-I4",
+  docDesc: "Test of Language Development- Intermediate 4th Edition (TOLD-I4)",
+  templateId: "100000220",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.pls-4spanish",
+  docDesc: "PLS-4Spanish",
+  templateId: "100000221",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.reel-4",
+  docDesc: "Receptive-Expressive Emergent Language Test, 4th Edition (REEL-4)",
+  templateId: "100000222",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.pls-5",
+  docDesc: "PLS -5: Preschool Language Scales, Fifth Edition English",
+  templateId: "100000223",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.caslages7-21",
+  docDesc: "CASL Ages 7-21: Comprehensive Assessment of Spoken Language",
+  templateId: "100000224",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.caslages3-6",
+  docDesc: "CASL Ages 3-6: Comprehensive Assessment of Spoken Language",
+  templateId: "100000230",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.developmentalmotorscalestest",
+  docDesc: "Developmental Motor Scales Test",
+  templateId: "100000231",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.taps-3",
+  docDesc: "TAPS-3: Test of Auditory Processing Skills, Third Edition",
+  templateId: "100000232",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.pls-5spanish",
+  docDesc: "PLS - 5 Spanish",
+  templateId: "100000233",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.casl",
+  docDesc: "CASL: Comprehensive Assessment of Spoken Language Ages 3-6",
+  templateId: "100000234",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.lat",
+  docDesc: "LAT: LinguiSystems Articulation Test",
+  templateId: "100000235",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.deap",
+  docDesc: "DEAP: Articulation Assessment Record Form",
+  templateId: "100000236",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celf-5",
+  docDesc: "CELF-5 (Ages 9-21):  Clinical Evaluation of Language Fundamentals-Fifth Edition",
+  templateId: "100000237",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.frt",
+  docDesc: "FRT: Functional Reach Test & Modified Functional Reach Test",
+  templateId: "100000238",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.beeryvmi",
+  docDesc: "Beery VMI: The Beery-Buktenica Developmental Test of Visual-Motor Integration 6th edition",
+  templateId: "100000239",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.sensoryprofilesummaryscoresheet",
+  docDesc: "Sensory Profile Summary Score Sheet",
+  templateId: "100000240",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.ppvt-4",
+  docDesc: "PPVT-4:  Peabody Picture Vocabulary Test, Fourth Edition",
+  templateId: "100000241",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.sensoryprofile",
+  docDesc: "Sensory Profile",
+  templateId: "100000242",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.sensoryprofile-2toddler",
+  docDesc: "Sensory Profile-2 Toddler (7-35 months)",
+  templateId: "100000243",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.tgmd-2",
+  docDesc: "TGMD-2 Test of Gross Motor Development –Second Edition",
+  templateId: "100000244",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.vinelandadaptivebehaviorscaleII",
+  docDesc: "Vineland Adaptive Behavior Scale II",
+  templateId: "100000245",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celfpreschool2",
+  docDesc: "CELF Preschool 2",
+  templateId: "100000246",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.casl",
+  docDesc: "CASL: Comprehensive Assessment of Spoken Language Ages 7-21",
+  templateId: "100000247",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celf-4spanish",
+  docDesc: "CELF - 4 Spanish (Age 9-21): Clinical Evaluation of Language Fundamentals, Fourth Edition, Spanish",
+  templateId: "100000249",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.pedi",
+  docDesc: "Pediatric Evaluation of Disability Inventory (PEDI)",
+  templateId: "100000250",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.functionalcommprofilerevised",
+  docDesc: "Functional Communication Profile - Revised",
+  templateId: "100000251",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.infanttoddlerlanscale",
+  docDesc: "Infant-Toddler Language Scale",
+  templateId: "100000252",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.kspt",
+  docDesc: "KSPT: Kaufman Speech Praxis Test for Children",
+  templateId: "100000253",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.dayc-2",
+  docDesc: "DAYC-2: Developmental Assessment of Young Children, Second Edition",
+  templateId: "100000254",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.7t036monthssummaryscoresheet",
+  docDesc: "7 to 36 Months Summary Score Sheet",
+  templateId: "100000255",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.feedingbehaviors",
+  docDesc: "Feeding Behaviors",
+  templateId: "100000256",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celf-4",
+  docDesc: "CELF - 4 (Ages 5-8): Evaluación Clínica de los Fundamentos del Idioma",
+  templateId: "100000257",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celf-4spanish",
+  docDesc: "CELF - 4 Spanish (Ages 5-8): Clinical Evaluation of Language Fundamentals, Fourth Edition, Spanish",
+  templateId: "100000258",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.gmfm-66",
+  docDesc: "GMFM-66",
+  templateId: "100000259",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.rossettiiinfant",
+  docDesc: "Rossetti Infant-Toddler Language Scale",
+  templateId: "100000260",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celfpreschool-2",
+  docDesc: "CELF Preschool- 2 Spanish: Clinical Evaluation of Language Fundamentals Preschool-2",
+  templateId: "100000261",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celf-2preschoolspanish",
+  docDesc: "CELF 2 Preschool Spanish",
+  templateId: "100000263",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.goldmanfristoe2",
+  docDesc: "Goldman Fristoe 2",
+  templateId: "100000264",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celf-4",
+  docDesc: "CELF - 4 (Ages 5-8): Clinical Evaluation of Language Fundamentals",
+  templateId: "100000265",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celf-2",
+  docDesc: "CELF - 2: Clinical Evaluation of Language Fundamentals",
+  templateId: "100000266",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celf-5",
+  docDesc: "CELF 5 Ages 9-21 Summary Sheet",
+  templateId: "100000267",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.evt2",
+  docDesc: "EVT2 Expressive Vocabulary Test 2nd Edition",
+  templateId: "100000268",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.beeryvmi",
+  docDesc: "Beery VMI",
+  templateId: "100000269",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.bot-2",
+  docDesc: "BOT-2 Bruininks-Oseretsky Test of Motor Proficiency, Second Edition",
+  templateId: "100000270",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.sensoryorocessingsecsummary",
+  docDesc: "Sensory Processing Section Summary(7 to 36 Months)",
+  templateId: "100000271",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celf",
+  docDesc: "CELF:Preschool - 2 Clinical Evaluation of Language Fundamentals",
+  templateId: "100000272",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.expressiveonewordpic",
+  docDesc: "Expressive One-Word Picture Vocabulary Test",
+  templateId: "100000273",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.communicationmatrix",
+  docDesc: "Communication Matrix",
+  templateId: "100000274",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.newspanishcelf-4",
+  docDesc: "New Spanish CELF - 4 (Ages 5-8): Clinical Evaluation of Language Fundamentals",
+  templateId: "100000275",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celf-4",
+  docDesc: "CELF - 4 (Age 9-21) Clinicial Evaluation of Language Fundamentals",
+  templateId: "100000276",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.developmentalprofile3",
+  docDesc: "Developmental Profile3",
+  templateId: "100000277",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.earlyfunctionalcommunicationprofile",
+  docDesc: "Early Functional Communication Profile",
+  templateId: "100000278",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.grossmotorfunctionmeasure",
+  docDesc: "Gross Motor Function Measure – GMFM",
+  templateId: "100000279",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.eowpvt-4",
+  docDesc: "EOWPVT-4-Spanish: Expressive One-Word Picture Vocabulary Test, Fourth Edition",
+  templateId: "100000280",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celfpreschool",
+  docDesc: "CELF:Preschool - 2 Spanish Clinical Evaluation of Language Fundamentals Spanish Edition",
+  templateId: "100000281",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.rowvt-4",
+  docDesc: "ROWVT-4: Receptive One-Word Picture Vocabulary Test, Fourth Edition",
+  templateId: "100000282",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.safe",
+  docDesc: "SAFE - Swallowing Ability and Function Evaluation",
+  templateId: "100000283",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.gfta-3",
+  docDesc: "GFTA-3: Goldman-Fristoe Test of Articulation, Third Edition (Spanish)",
+  templateId: "100000284",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.told-i",
+  docDesc: "TOLD - I:4(Composite Performance and Descriptive Terms)",
+  templateId: "100000285",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celf5",
+  docDesc: "CELF 5 Ages 9-21_New",
+  templateId: "100000286",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.casl-2",
+  docDesc: "Comprehensive Assessment of Spoken Language – Second Edition (CASL-2)",
+  templateId: "100000287",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.comprassofspokenlan",
+  docDesc: "Comprehensive Assessment of Spoken Language, Second Edition",
+  templateId: "100000288",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celf5",
+  docDesc: "CELF 5 Ages 9-21",
+  templateId: "100000289",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celf5",
+  docDesc: "CELF 5 Reading and Writing Supplement Ages 8-10",
+  templateId: "100000290",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celf-2",
+  docDesc: "CELF - 2: Evaluación Clínica de los Fundamentos del Idioma",
+  templateId: "100000291",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.eowpvt-4",
+  docDesc: "EOWPVT-4: Expressive One-Word Picture Vocabulary Test, Fourth Edition",
+  templateId: "100000292",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.celf-5",
+  docDesc: "CELF- 5 (Ages 5-8): Clinical Evaluation of Language Fundamentals-Fifth Edition",
+  templateId: "100000293",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.deap",
+  docDesc: "DEAP: Phonology Assessment Record Form",
+  templateId: "100000294",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.std.infanttoddlersensoryprofile",
+  docDesc: "Infant/Toddler Sensory Profile",
+  templateId: "100000295",
+  instancemode: NumberInt(1)
+}
+]

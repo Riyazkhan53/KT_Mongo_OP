@@ -1,0 +1,548 @@
+[
+{
+  purpose: "fm.braden",
+  docDesc: "Braden Scale (SF-6)",
+  templateId: "100000006",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.mahc",
+  docDesc: "MAHC 10 - Fall Risk Assessment (SF-65)",
+  templateId: "100000011",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.phq-2",
+  docDesc: "Patient Health Questionnaire (PHQ-2) (SF-200)",
+  templateId: "100000012",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.phq-9",
+  docDesc: "Patient Health Questionnaire (PHQ-9) (SF-70)",
+  templateId: "100000013",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.woundassessment",
+  docDesc: "Wound Assessment Form (SF-9)",
+  templateId: "100000025",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.wongbaker",
+  docDesc: "Wong Baker Pain Assessment (SF-7)",
+  templateId: "100000026",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.incidentreport",
+  docDesc: "Incident Report Form (SF-19)",
+  templateId: "100000040",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.supervisory",
+  docDesc: "Supervisory Visit (SF-10)",
+  templateId: "100000052",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.progress",
+  docDesc: "Progress Summary (SF-100)",
+  templateId: "100000053",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.pcl",
+  docDesc: "Parent Choice Letter – ECI (SF-110)",
+  templateId: "100000054",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.supervisoryvisit",
+  docDesc: "Supervisory Visit (SF-206)",
+  templateId: "100000106",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.controlledsubstance",
+  docDesc: "Controlled Substance (SF-128)",
+  templateId: "100000107",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.5DayDischargeNotice",
+  docDesc: "5 Day Discharge Notice (SF-193)",
+  templateId: "100000109",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.ivInfusionForm",
+  docDesc: "IV Infusion Form (SF-23)",
+  templateId: "100000113",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.progressHealthSummary",
+  docDesc: "Patient Progress Summary (SF-114)",
+  templateId: "100000114",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.seizureLog",
+  docDesc: "Seizure Log Sheet (SF-31)",
+  templateId: "100000116",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.consentOfTelehealth",
+  docDesc: "Consent for Telehealth (SF-213)",
+  templateId: "100000117",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.suctionLogSheet",
+  docDesc: "Suction Log Sheet (SF-32)",
+  templateId: "100000121",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.slpAssistant",
+  docDesc: "SLP Assistant Supervision Tracking Log new (SF-216)",
+  templateId: "100000122",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.sf330",
+  docDesc: "Failure to Follow the Fraud, Waste and Abuse Policy can Result in Immediate Termination (SF-330)",
+  templateId: "100000123",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.CCPTherapy",
+  docDesc: "TMHP CCP Therapy (SF-277)",
+  templateId: "100000132",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.teamconference",
+  docDesc: "Team Conference/Coordination of Care Note (SF-30)",
+  templateId: "100000133",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.hhaScreening(sf-7633)",
+  docDesc: "HHA Screening Patient for COVID-19 (SF-7633)",
+  templateId: "100000135",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.notificationandrecommendations",
+  docDesc: "Notification And Recommendations (SF-52)",
+  templateId: "100000141",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.tpnFlowSheet",
+  docDesc: "TPN Flow Sheet (SF-40)",
+  templateId: "100000144",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.homeSafetyForm",
+  docDesc: "Home Safety Form (SF-46)",
+  templateId: "100000150",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.60daysRecertificationSummary",
+  docDesc: "60 Day Recertification Summary (SF-73)",
+  templateId: "100000151",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.consentForm",
+  docDesc: "Consent Form (SF-59)",
+  templateId: "100000152",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.riskAssesmentToolPatientProfile(sf-7634)",
+  docDesc: "Risk Assessment Tool Identify Employee at Risk for COVID-19 (Patient Profile) (SF-7634)",
+  templateId: "100000154",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.dischargeNotification",
+  docDesc: "Discharge Notification (SF-58)",
+  templateId: "100000155",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.infectionControlTherapy",
+  docDesc: "Infection Control Therapy (SF-60)",
+  templateId: "100000156",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.riskAssesmentToolPatientProfile(sf-7818)",
+  docDesc: "Risk Assessment Tool Identify Employee at Risk for COVID-19 (Patient Profile) (SF-7818)",
+  templateId: "100000157",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.hhccn",
+  docDesc: "Home Health Change of Care Notice (HHCCN) (SF-86)",
+  templateId: "100000159",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.riskAssessmentTool",
+  docDesc: "Risk Assessment Tool Identify Employee at Risk for COVID-19 (Patient Profile) (SF-8207)",
+  templateId: "100000160",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.hhaScreening(sf-7817)",
+  docDesc: "HHA Screening Patient for COVID-19 (SF-7817)",
+  templateId: "100000161",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.patientChoiceStatement",
+  docDesc: "Patient Choice Statement (SF-95)",
+  templateId: "100000164",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.fallRiskAssessment",
+  docDesc: "Fall Risk Assesment (SF-8)",
+  templateId: "100000165",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.30DaySummary",
+  docDesc: "30 Day Summary (SF-17)",
+  templateId: "100000363",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.homesafetyassessment",
+  docDesc: "Home Safety Assessment (SF-412)",
+  templateId: "100000386",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.admissionconsentForm",
+  docDesc: "Admission Consent Form (SF-247)",
+  templateId: "100000387",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.admissionConsent",
+  docDesc: "Admission Consent (SF-66)",
+  templateId: "100000388",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.hhAdmissionConsent",
+  docDesc: "HH Admission Consent (SF-122)",
+  templateId: "100000411",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.hospitalizationRiskAssessment",
+  docDesc: "Hospitalization Risk Assessment (SF-37)",
+  templateId: "100000412",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.fallreportform",
+  docDesc: "Fall Report Form (SF-67)",
+  templateId: "100000413",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.advanceDirectives",
+  docDesc: "Advance Directive (SF-139)",
+  templateId: "100000421",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.tugForm",
+  docDesc: "Timed Up and Go (TUG) test Form (SF-21)",
+  templateId: "100000423",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.audittool-123",
+  docDesc: "Audit Tool Form (SF-123)",
+  templateId: "100000432",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.homemakersupervisoryvisitform",
+  docDesc: "Attendant/Homemaker Supervisory Visit form (SF-311)",
+  templateId: "100000435",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.recertificationattestation",
+  docDesc: "Recertification Attestation (SF-143)",
+  templateId: "100000437",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.phq",
+  docDesc: "PHQ (SF-127)",
+  templateId: "100000438",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.transfersummaryform",
+  docDesc: "Transfer Summary Form (SF-8110)",
+  templateId: "100000441",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.ventilatorFlowSheet2",
+  docDesc: "Ventilator Flow Sheet (SF-28)",
+  templateId: "100000467",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.infusionform",
+  docDesc: "Infusion Form (SF-129)",
+  templateId: "100000474",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.infection",
+  docDesc: "Infection Control (SF-13)",
+  templateId: "100000478",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.caseconference",
+  docDesc: "Inter-Disciplinary Case Conference (SF-35)",
+  templateId: "100000501",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.occupationalTherapyAssessment",
+  docDesc: "Occupational Therapy Assessment (SF-8217)",
+  templateId: "100000502",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.beneficiariElectedTransfer",
+  docDesc: "Beneficiary Elected Transfer & Verification (SF-7)",
+  templateId: "100000503",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.physicaltherapyassessment",
+  docDesc: "Physical Therapy Assessment (SF-193)",
+  templateId: "100000507",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.notice",
+  docDesc: "Notice of Medicare Non Coverage (SF-89)",
+  templateId: "100000514",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.medicarebenifit",
+  docDesc: "Medicare Benefit Review (SF-162)",
+  templateId: "100000515",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.disaster",
+  docDesc: "Disaster Preparedness Triage Status (SF-216)",
+  templateId: "100000516",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.advanceBeneficiarySpanish",
+  docDesc: "Advance Beneficiary Notice of Noncoverage (ABN) - Spanish (SF-204)",
+  templateId: "100000517",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.speechTherapy",
+  docDesc: "Speech Therapy Assessment (SF-8219)",
+  templateId: "100000518",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.complaintForm",
+  docDesc: "Complaint Form (SF-44)",
+  templateId: "100000519",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.msp(new)",
+  docDesc: "Medicare Secondary Payer (SF-7903)",
+  templateId: "100000529",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.advancebeneficiarynoticeofnoncoverage",
+  docDesc: "Advance Beneficiary Notice of Non Coverage (SF-162)",
+  templateId: "100000530",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.noticeOfMedicareNonCoverage",
+  docDesc: "Notice of Medicare Non-Coverage (SF-147)",
+  templateId: "100000531",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.tinettiAssessment",
+  docDesc: "Tinetti Assessment (SF-11)",
+  templateId: "100000532",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.advancebeneficiarynoticeofnoncoverage(new)",
+  docDesc: "Advance Beneficiary Notice of Non-Coverage (New) (SF-201)",
+  templateId: "100000534",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.incidentreport_new",
+  docDesc: "Incident Report (New) (SF-163)",
+  templateId: "100000535",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.advanceBeneficiaryNotice",
+  docDesc: "Advance Beneficiary Notice of Noncoverage (SF-101)",
+  templateId: "100000538",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.clarificationofthehomebounddefinition",
+  docDesc: "Clarification Of The Homebound Definition Under The Medicare Home Health Benefit (SF-104)",
+  templateId: "100000543",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.supervisoryVisit410",
+  docDesc: "Supervisory Visit (SF-410)",
+  templateId: "100000544",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.tbriskAssessEval",
+  docDesc: "TB Risk Assessment and Evaluation (SF-8201)",
+  templateId: "100000676",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.informedconsent",
+  docDesc: "Informed Consent for Medical Photography (SF-7802)",
+  templateId: "100000679",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.emergencyactionplan",
+  docDesc: "Emergency Action Plan (SF-134)",
+  templateId: "100000680",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.authorizereleaseHealth",
+  docDesc: "Authorization for Release of Health Information (SF-7901)",
+  templateId: "100000681",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.oxygenchecklist",
+  docDesc: "Oxygen Safety Checklist (SF-75)",
+  templateId: "100000683",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.homeSafetyAssessment",
+  docDesc: "Home Safety Assessment (SF-412)",
+  templateId: "100000690",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.detailnoncoverage",
+  docDesc: "Detailed Explanation of Non-coverage - Spanish (SF-9308)",
+  templateId: "100000743",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.engnoticenoncoverage",
+  docDesc: "Detailed Explanation of Non-coverage - English (SF-9307)",
+  templateId: "100000744",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.englishnomc",
+  docDesc: "Notice of Medicare Non-coverage (NOMNC) -English (SF-9309)",
+  templateId: "100000754",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.spanishnomc",
+  docDesc: "Notice of Medicare Non-coverage (NOMNC) - Spanish (SF-9304)",
+  templateId: "100000755",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.hhcneng",
+  docDesc: "Health Change of Care Notice (HHCCN) - English  (SF-9304)",
+  templateId: "100000777",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.hhvietnam",
+  docDesc: "Home Health Change of Care Notice (HHCCN) - Vietnamese (SF-9302)",
+  templateId: "100000778",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.hhchinese",
+  docDesc: "Home Health Change of Care Notice (HHCCN) - Chinese (SF-9305)",
+  templateId: "100000779",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.hhkorean",
+  docDesc: "Health Change of Care Notice (HHCCN) - Korean (SF-9303)",
+  templateId: "100000780",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.hhspanish",
+  docDesc: "Home Health Change of Care Notice (HHCCN) - Spanish (SF-9306)",
+  templateId: "100000781",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.advancebenspanish",
+  docDesc: "Advance Beneficiary Notice of Noncoverage (ABN) - Spanish (SF-1026)",
+  templateId: "100000804",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.noticeChange",
+  docDesc: "VT Notice of Change",
+  templateId: "100000862",
+  instancemode: NumberInt(1)
+},
+{
+  purpose: "fm.abnofnoncoverageenglish_1025",
+  docDesc: "Advance Beneficiary Notice of Non Coverage - English (SF-1025)",
+  templateId: "100000872",
+  instancemode: NumberInt(1)
+}
+]

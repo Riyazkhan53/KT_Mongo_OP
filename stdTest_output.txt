@@ -1,0 +1,62 @@
+[
+{
+    "templateId":"100000170",
+    "purpose": "fm.TinettiPerformanceOrientedMobilityAssessment",
+    "docDesc": "Tinetti Performance Oriented Mobility Assessment",
+    "instancemode": NumberInt(1)
+},
+{
+    "templateId":"100000178",
+    "purpose": "fm.Modified6MinuteWalkTest",
+    "docDesc": "M6MW Test: Modified 6 Minute Walk Test",
+    "instancemode": NumberInt(1)
+},
+{
+    "templateId":"100000181",
+    "purpose": "fm.TimedUpAndGoInChildren",
+    "docDesc": "TUG-IC: Timed Up and Go in Children",
+    "instancemode": NumberInt(1)
+},
+{
+    "templateId":"100000183",
+    "purpose": "fm.PediatricEvaluationOfDisabilityInventory",
+    "docDesc": "PEDI: Pediatric Evaluation of Disability Inventory",
+    "instancemode": NumberInt(1)
+},
+{
+    "templateId":"100000192",
+    "purpose": "fm.bedsideswallowexam",
+    "docDesc": "Bedside Swallow Exam",
+    "instancemode": NumberInt(1)
+},
+{
+    "templateId":"100000201",
+    "purpose": "fm.pedicat",
+    "docDesc": "PEDI-CAT: Pediatric Evaluation of Disability Inventory-Computer Adaptive Test ",
+    "instancemode": NumberInt(1)
+},
+{
+    "templateId":"100000208",
+    "purpose": "fm.cape",
+    "docDesc": "CAPE: Children's Assessment of Participation and Enjoyment (CAPE) and (PAC)",
+    "instancemode": NumberInt(1)
+},
+{
+    "templateId":"100000238",
+    "purpose": "fm.frt",
+    "docDesc": "FRT: Functional Reach Test & Modified Functional Reach Test",
+    "instancemode": NumberInt(1)
+},
+{
+    "templateId":"100000254",
+    "purpose": "sdoc.dayc-2",
+    "docDesc": "DAYC-2: Developmental Assessment of Young Children, Second Edition",
+    "instancemode": NumberInt(1)
+},
+{
+    "templateId":"100000288",
+    "purpose": "sdoc.comprassofspokenlan",
+    "docDesc": "Comprehensive Assessment of Spoken Language, Second Edition",
+    "instancemode": NumberInt(1)
+}
+]

@@ -1,0 +1,16 @@
+{
+  "name": "mongoop-server",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node index.js"
+  },
+  "dependencies": {
+    "bson": "^7.2.0",
+    "cors": "^2.8.5",
+    "express": "^4.18.2",
+    "googleapis": "^171.4.0",
+    "mongodb": "^7.1.0"
+  }
+}
