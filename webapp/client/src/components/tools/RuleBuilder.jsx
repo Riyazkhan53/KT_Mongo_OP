@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from "react";
-import { Upload, Play, Copy, Check, Trash2, Plus, FileText, AlertTriangle, ChevronDown, ChevronRight } from "lucide-react";
+import { Upload, Play, Copy, Check, Trash2, Plus, FileText, AlertTriangle, ChevronDown, ChevronRight, Pencil } from "lucide-react";
 import ErrorBanner from "../ErrorBanner";
 import { useConnection } from "../../App";
 import { fetchComponentDataByKeyspace, getTemplateDetail, mongoUpdateFields } from "../../api";
@@ -49,6 +49,32 @@ function getDefaultSectionMessage(componentName) {
   return `${normalized} Section Should not be blank.`;
 }
 
+function getAlphabetSuffix(index) {
+  // Converts 0->A, 1->B, ..., 25->Z, 26->AA, 27->AB, ..., 51->AZ, 52->BA, ..., 701->ZZ, 702->AAA, etc.
+  let result = "";
+  let num = index;
+  const base = 26;
+  
+  // Determine how many letters we need
+  let length = 1;
+  let totalUpToLength = 0;
+  while (totalUpToLength + Math.pow(base, length) <= num) {
+    totalUpToLength += Math.pow(base, length);
+    length++;
+  }
+  
+  // Position within this length group
+  num -= totalUpToLength;
+  
+  // Convert to base-26
+  for (let i = 0; i < length; i++) {
+    result = String.fromCharCode(65 + (num % base)) + result;
+    num = Math.floor(num / base);
+  }
+  
+  return result;
+}
+
 function formatRulesWithoutOuterBraces(rules) {
   if (!rules || typeof rules !== "object") return "";
   const entries = Object.entries(rules);
@@ -94,6 +120,9 @@ export default function RuleBuilder() {
   const [ruleAction, setRuleAction] = useState({
     print: { message: getDefaultSectionMessage(""), fieldInfo: "", printType: "error" }
   });
+  const [editingRuleKey, setEditingRuleKey] = useState(null);
+  const [editRuleKeyDraft, setEditRuleKeyDraft] = useState("");
+  const [ruleKeyError, setRuleKeyError] = useState("");
 
   // Parse input - accepts both JSON and JS object notation
   function handleParse() {
@@ -163,7 +192,7 @@ export default function RuleBuilder() {
         // Multiple fields - master rule with AND + sub-rules
         const subRuleKeys = [];
         fields.forEach(([key, value], index) => {
-          const suffix = String.fromCharCode(65 + index); // A, B, C...
+          const suffix = getAlphabetSuffix(index); // A, B, ..., Z, AA, AB, ..., ZZ, AAA, ...
           const subKey = `com#${comp}#rule${ruleNum}${suffix}`;
           subRuleKeys.push(`out.${subKey}`);
           const { op, value: ruleValue } = getOperatorAndValue(value);
@@ -355,6 +384,46 @@ export default function RuleBuilder() {
       print: { ...prev.print, [field]: value }
     }));
   }
+
+  function renameRule(oldKey, newKey) {
+    setRuleKeyError("");
+    const trimmed = newKey.trim();
+    if (!trimmed) {
+      setRuleKeyError("Rule key cannot be empty.");
+      return;
+    }
+    if (trimmed === oldKey) {
+      setEditingRuleKey(null);
+      setEditRuleKeyDraft("");
+      return;
+    }
+    setGeneratedRules(prev => {
+      if (!prev || !prev[oldKey]) return prev;
+      if (prev[trimmed]) {
+        setRuleKeyError(`Rule key "${trimmed}" already exists.`);
+        return prev;
+      }
+      const updated = {};
+      Object.entries(prev).forEach(([k, v]) => {
+        if (k === oldKey) {
+          updated[trimmed] = v;
+        } else {
+          const ruleCopy = { ...v };
+          if (Array.isArray(ruleCopy.eval)) {
+            ruleCopy.eval = ruleCopy.eval.map(arg =>
+              typeof arg === "string" && arg === `out.${oldKey}`
+                ? `out.${trimmed}`
+                : arg
+            );
+          }
+          updated[k] = ruleCopy;
+        }
+      });
+      return updated;
+    });
+    setEditingRuleKey(null);
+    setEditRuleKeyDraft("");
+  }
   
   // Regenerate rules when action changes
   useMemo(() => {
@@ -393,6 +462,9 @@ export default function RuleBuilder() {
     setTemplateError("");
     setTemplateSuccess("");
     setRuleAction({ print: { message: "", fieldInfo: "", printType: "error" } });
+    setEditingRuleKey(null);
+    setEditRuleKeyDraft("");
+    setRuleKeyError("");
     setCopied(false);
     setCopiedRuleSet(false);
   }
@@ -659,6 +731,12 @@ export default function RuleBuilder() {
                 </div>
               </div>
 
+              {ruleKeyError && (
+                <div className="mb-3 px-3 py-2 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 font-medium">
+                  {ruleKeyError}
+                </div>
+              )}
+
               {/* Interactive Rule Editor */}
               <div className="space-y-3 mb-4">
                 {Object.entries(generatedRules).map(([ruleKey, rule]) => {
@@ -746,12 +824,51 @@ export default function RuleBuilder() {
                     });
                   }
 
+                  const isEditingKey = editingRuleKey === ruleKey;
+
                   return (
                     <div key={ruleKey} className="rounded-lg border border-gray-200 bg-gray-50/50 overflow-hidden">
                       {/* Rule header */}
-                      <div className="flex items-center justify-between px-4 py-2.5 bg-white border-b border-gray-100">
-                        <span className="font-mono text-xs font-semibold text-gray-800">{ruleKey}</span>
-                        <div className="flex items-center gap-2">
+                      <div className="flex items-center justify-between px-4 py-2.5 bg-white border-b border-gray-100 gap-3">
+                        {isEditingKey ? (
+                          <div className="flex-1 flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={editRuleKeyDraft}
+                              onChange={e => setEditRuleKeyDraft(e.target.value)}
+                              onKeyDown={e => {
+                                if (e.key === "Enter") renameRule(ruleKey, editRuleKeyDraft);
+                                if (e.key === "Escape") { setEditingRuleKey(null); setEditRuleKeyDraft(""); setRuleKeyError(""); }
+                              }}
+                              className="flex-1 px-2 py-1 border border-emerald-300 rounded-md font-mono text-xs focus:ring-1 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                              autoFocus
+                            />
+                            <button
+                              onClick={() => renameRule(ruleKey, editRuleKeyDraft)}
+                              className="text-[10px] px-2 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md hover:bg-emerald-100 font-semibold"
+                            >
+                              Save
+                            </button>
+                            <button
+                              onClick={() => { setEditingRuleKey(null); setEditRuleKeyDraft(""); setRuleKeyError(""); }}
+                              className="text-[10px] px-2 py-1 bg-gray-50 text-gray-600 border border-gray-200 rounded-md hover:bg-gray-100 font-semibold"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                            <span className="font-mono text-xs font-semibold text-gray-800 truncate">{ruleKey}</span>
+                            <button
+                              onClick={() => { setEditingRuleKey(ruleKey); setEditRuleKeyDraft(ruleKey); setRuleKeyError(""); }}
+                              className="p-1 text-gray-300 hover:text-emerald-600 shrink-0"
+                              title="Edit rule name"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
+                        <div className="flex items-center gap-2 shrink-0">
                           <span className={`px-2 py-0.5 text-[10px] rounded-full font-bold border ${evalBadgeClass(evalOp)}`}>{evalOp}</span>
                           {hasAction && <span className="px-2 py-0.5 text-[10px] rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">action</span>}
                           <button onClick={deleteThisRule} className="p-1 text-gray-300 hover:text-red-600" title="Delete rule">

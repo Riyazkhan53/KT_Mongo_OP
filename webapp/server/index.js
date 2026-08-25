@@ -1866,8 +1866,16 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
 
     if (queryType === "add-edeps") {
       // $addToSet co.$[x].edeps
-      const { lib, cid, ver, templateId, edeps } = params;
+      const { lib, cid, ver, templateId, edeps, customFilterOutside } = params;
       const filter = { ...buildTemplateIdFilter(templateId), co: { $elemMatch: { lib, cid, ver } } };
+      if (customFilterOutside && customFilterOutside.trim()) {
+        try {
+          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          Object.assign(filter, customObj);
+        } catch (e) {
+          return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
+        }
+      }
       const update = { $addToSet: { "co.$[x].edeps": { $each: edeps } } };
       const options = { arrayFilters: [{ "x.cid": cid, "x.ver": ver }] };
       const r = await col.updateMany(filter, update, options);
@@ -1876,8 +1884,16 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
 
     if (queryType === "add-disp-hide") {
       // $addToSet co.$[x].disp_hide
-      const { cid, ver, templateId, dispHideValues } = params;
+      const { cid, ver, templateId, dispHideValues, customFilterOutside } = params;
       const filter = { ...buildTemplateIdFilter(templateId), co: { $elemMatch: { cid, ver } } };
+      if (customFilterOutside && customFilterOutside.trim()) {
+        try {
+          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          Object.assign(filter, customObj);
+        } catch (e) {
+          return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
+        }
+      }
       const update = { $addToSet: { "co.$[x].disp_hide": { $each: dispHideValues } } };
       const options = { arrayFilters: [{ "x.cid": cid, "x.ver": ver }] };
       const r = await col.updateMany(filter, update, options);
@@ -1886,8 +1902,16 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
 
     if (queryType === "add-init") {
       // $set co.$[x].init.field
-      const { cid, ver, templateId, initField, initValue } = params;
+      const { cid, ver, templateId, initField, initValue, customFilterOutside } = params;
       const filter = { ...buildTemplateIdFilter(templateId), co: { $elemMatch: { cid, ver } } };
+      if (customFilterOutside && customFilterOutside.trim()) {
+        try {
+          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          Object.assign(filter, customObj);
+        } catch (e) {
+          return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
+        }
+      }
       let parsedValue = initValue;
       try { parsedValue = JSON.parse(initValue); } catch {}
       const update = { $set: { [`co.$[x].init.${initField}`]: parsedValue } };
@@ -2001,7 +2025,7 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
     }
 
     if (queryType === "delete-rule-set") {
-      const { cid, ver, templateId, ruleSetName, ruleKeys } = params;
+      const { cid, ver, templateId, ruleSetName, ruleKeys, customFilterOutside } = params;
       const filter = {};
       if (templateId) filter._id = templateId;
       if (cid || ver) {
@@ -2010,13 +2034,21 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
         if (ver) filter.co.$elemMatch.ver = ver;
       }
       filter[`ruleSets.${ruleSetName}`] = { $in: ruleKeys };
+      if (customFilterOutside && customFilterOutside.trim()) {
+        try {
+          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          Object.assign(filter, customObj);
+        } catch (e) {
+          return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
+        }
+      }
       const update = { $pull: { [`ruleSets.${ruleSetName}`]: { $in: ruleKeys } } };
       const r = await col.updateMany(filter, update);
       return res.json({ success: true, matchedCount: r.matchedCount, modifiedCount: r.modifiedCount });
     }
 
     if (queryType === "add-rule-set") {
-      let { components, templateId, ruleSetName, ruleKeys, excludeTest, cid, ver } = params;
+      let { components, templateId, ruleSetName, ruleKeys, excludeTest, cid, ver, customFilterOutside } = params;
       if (!components && cid && ver) components = [{ cid, ver }];
       const coFilter = components.length === 1
         ? { $elemMatch: components[0] }
@@ -2027,6 +2059,14 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
         co: coFilter,
         ruleSets: { $exists: true, $ne: null },
       };
+      if (customFilterOutside && customFilterOutside.trim()) {
+        try {
+          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          Object.assign(filter, customObj);
+        } catch (e) {
+          return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
+        }
+      }
       const update = { $addToSet: { [`ruleSets.${ruleSetName}`]: { $each: ruleKeys } } };
       const r = await col.updateMany(filter, update);
       return res.json({ success: true, matchedCount: r.matchedCount, modifiedCount: r.modifiedCount });
@@ -2034,8 +2074,16 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
 
     if (queryType === "add-linked-templates") {
       // $addToSet linkedTemplates array with objects
-      const { lib, cid, ver, templateId, linkedTemplates } = params;
+      const { lib, cid, ver, templateId, linkedTemplates, customFilterOutside } = params;
       const filter = { ...buildTemplateIdFilter(templateId), co: { $elemMatch: { lib, cid, ver } } };
+      if (customFilterOutside && customFilterOutside.trim()) {
+        try {
+          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          Object.assign(filter, customObj);
+        } catch (e) {
+          return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
+        }
+      }
       const update = { $addToSet: { linkedTemplates: { $each: linkedTemplates } } };
       const r = await col.updateMany(filter, update);
       return res.json({ success: true, matchedCount: r.matchedCount, modifiedCount: r.modifiedCount });
@@ -2043,8 +2091,16 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
 
     if (queryType === "remove-linked-templates") {
       // $pull linkedTemplates by templateId
-      const { lib, cid, ver, templateId, linkedTemplateIds } = params;
+      const { lib, cid, ver, templateId, linkedTemplateIds, customFilterOutside } = params;
       const filter = { ...buildTemplateIdFilter(templateId), co: { $elemMatch: { lib, cid, ver } } };
+      if (customFilterOutside && customFilterOutside.trim()) {
+        try {
+          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          Object.assign(filter, customObj);
+        } catch (e) {
+          return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
+        }
+      }
       const update = { $pull: { linkedTemplates: { templateId: { $in: linkedTemplateIds } } } };
       const r = await col.updateMany(filter, update);
       return res.json({ success: true, matchedCount: r.matchedCount, modifiedCount: r.modifiedCount });
@@ -2052,8 +2108,16 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
 
     if (queryType === "add-component-linked-templates") {
       // $addToSet co.$.init.linkedTemplates with positional operator
-      const { cid, ver, templateId, linkedTemplate } = params;
+      const { cid, ver, templateId, linkedTemplate, customFilterOutside } = params;
       const filter = { ...buildTemplateIdFilter(templateId), co: { $elemMatch: { cid, ver, "init.linkedTemplates.templateId": { $ne: linkedTemplate.templateId } } } };
+      if (customFilterOutside && customFilterOutside.trim()) {
+        try {
+          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          Object.assign(filter, customObj);
+        } catch (e) {
+          return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
+        }
+      }
       const update = { $addToSet: { "co.$.init.linkedTemplates": linkedTemplate } };
       const r = await col.updateMany(filter, update);
       return res.json({ success: true, matchedCount: r.matchedCount, modifiedCount: r.modifiedCount });
@@ -2061,8 +2125,16 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
 
     if (queryType === "remove-component-linked-templates") {
       // $pull co.$.init.linkedTemplates by templateId
-      const { cid, ver, templateId, linkedTemplateId } = params;
+      const { cid, ver, templateId, linkedTemplateId, customFilterOutside } = params;
       const filter = { ...buildTemplateIdFilter(templateId), co: { $elemMatch: { cid, ver } } };
+      if (customFilterOutside && customFilterOutside.trim()) {
+        try {
+          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          Object.assign(filter, customObj);
+        } catch (e) {
+          return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
+        }
+      }
       const update = { $pull: { "co.$.init.linkedTemplates": { templateId: linkedTemplateId } } };
       const r = await col.updateMany(filter, update);
       return res.json({ success: true, matchedCount: r.matchedCount, modifiedCount: r.modifiedCount });
@@ -2070,7 +2142,7 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
 
     if (queryType === "add-rules") {
       // $set rules.<ruleKey> objects onto matching templates
-      let { components, templateId, rules, lib, cid, ver } = params;
+      let { components, templateId, rules, lib, cid, ver, customFilterOutside } = params;
       // rules: { [ruleKey]: { eval: [...], action: { print: {...} } } }
       // components: [{ lib, cid, ver }, ...]
       if (!components && lib && cid && ver) components = [{ lib, cid, ver }];
@@ -2078,6 +2150,17 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
         ? { $elemMatch: components[0] }
         : { $all: components.map(c => ({ $elemMatch: c })) };
       const filter = { ...buildTemplateIdFilter(templateId), co: coFilter, rules: { $ne: null } };
+      
+      // Merge custom filter if provided
+      if (customFilterOutside && customFilterOutside.trim()) {
+        try {
+          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          Object.assign(filter, customObj);
+        } catch (e) {
+          return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
+        }
+      }
+      
       const setPayload = {};
       Object.entries(rules).forEach(([ruleKey, ruleVal]) => {
         setPayload[`rules.${ruleKey}`] = ruleVal;
@@ -2087,7 +2170,7 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
     }
 
     if (queryType === "add-chart-map") {
-      const { lib, cid, ver, templateId, chartMapKey, chartMapValue } = params;
+      const { lib, cid, ver, templateId, chartMapKey, chartMapValue, customFilterOutside } = params;
       const elemMatchFilter = {
         lib, cid, ver,
         $or: [
@@ -2099,6 +2182,14 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
         ...buildTemplateIdFilter(templateId),
         co: { $elemMatch: elemMatchFilter },
       };
+      if (customFilterOutside && customFilterOutside.trim()) {
+        try {
+          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          Object.assign(filter, customObj);
+        } catch (e) {
+          return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
+        }
+      }
       const update = { $set: { [`co.$[elem].chart_map.${chartMapKey}`]: chartMapValue } };
       const options = { arrayFilters: [{ "elem.lib": lib, "elem.cid": cid, "elem.ver": ver }] };
       const r = await col.updateMany(filter, update, options);
@@ -2106,11 +2197,19 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
     }
 
     if (queryType === "add-rtu") {
-      const { lib, cid, ver, templateId } = params;
+      const { lib, cid, ver, templateId, customFilterOutside } = params;
       const filter = {
         ...buildTemplateIdFilter(templateId),
         co: { $elemMatch: { lib, cid, ver } },
       };
+      if (customFilterOutside && customFilterOutside.trim()) {
+        try {
+          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          Object.assign(filter, customObj);
+        } catch (e) {
+          return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
+        }
+      }
       const update = { $set: { "co.$[elem].rtu": new Int32(1) } };
       const options = { arrayFilters: [{ "elem.lib": lib, "elem.cid": cid, "elem.ver": ver }] };
       const r = await col.updateMany(filter, update, options);

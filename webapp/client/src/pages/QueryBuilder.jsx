@@ -2123,7 +2123,7 @@ ${setEntries}
     if (!hasValidRules) return;
     setExecLoading(true); setExecResult(null); setExecError("");
     try {
-      const r = await executeDefaultQuery({ ...connection, queryType: "add-rules", params: { components: components.map(c => ({ lib: c.lib.trim(), cid: c.cid.trim(), ver: c.ver.trim() })), templateId: templateId.trim(), rules: rulesObj } });
+      const r = await executeDefaultQuery({ ...connection, queryType: "add-rules", params: { components: components.map(c => ({ lib: c.lib.trim(), cid: c.cid.trim(), ver: c.ver.trim() })), templateId: templateId.trim(), rules: rulesObj, customFilterOutside: customFilterOutside.trim() } });
       setExecResult(r);
     } catch (e) { setExecError(e.message); }
     finally { setExecLoading(false); }
@@ -2466,7 +2466,7 @@ ${ruleKeysStr}
       const r = await executeDefaultQuery({
         ...connection,
         queryType: "add-rule-set",
-        params: { components: components.map(c => ({ cid: c.cid.trim(), ver: c.ver.trim() })), templateId: templateId.trim(), ruleSetName, ruleKeys, excludeTest }
+        params: { components: components.map(c => ({ cid: c.cid.trim(), ver: c.ver.trim() })), templateId: templateId.trim(), ruleSetName, ruleKeys, excludeTest, customFilterOutside: customFilterOutside.trim() }
       });
       setExecResult(r);
     } catch (e) { setExecError(e.message); }
@@ -2694,7 +2694,7 @@ ${buildFilter()}
       const r = await executeDefaultQuery({
         ...connection,
         queryType: "delete-rule-set",
-        params: { cid: cid.trim(), ver: ver.trim(), templateId: templateId.trim(), ruleSetName, ruleKeys: selectedKeys }
+        params: { cid: cid.trim(), ver: ver.trim(), templateId: templateId.trim(), ruleSetName, ruleKeys: selectedKeys, customFilterOutside: customFilterOutside.trim() }
       });
       setExecResult(r);
     } catch (e) { setExecError(e.message); }
