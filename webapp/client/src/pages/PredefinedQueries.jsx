@@ -20,6 +20,7 @@ import {
   Hammer,
   Download,
 } from "lucide-react";
+import { copyToClipboard } from "../utils/clipboard";
 
 // ─── Parameter input form ────────────────────────────────────────────────────
 function ParamForm({ params, values, onChange }) {
@@ -107,7 +108,7 @@ function QueryCard({ query }) {
 
   function handleCopy() {
     if (!previewJson) return;
-    navigator.clipboard.writeText(JSON.stringify(previewJson, null, 2));
+    copyToClipboard(JSON.stringify(previewJson, null, 2));
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }

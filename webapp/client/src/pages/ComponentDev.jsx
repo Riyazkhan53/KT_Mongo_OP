@@ -32,6 +32,7 @@ import {
   Check,
   Settings2,
 } from "lucide-react";
+import { copyToClipboard } from "../utils/clipboard";
 
 // ─── MUI Component Definitions ──────────────────────────────────────────────
 const COMPONENT_PALETTE = [
@@ -625,7 +626,7 @@ export default function ComponentDev() {
   const generatedCode = generateMuiCode(canvasItems);
 
   function handleCopyCode() {
-    navigator.clipboard.writeText(generatedCode);
+    copyToClipboard(generatedCode);
     setCodeCopied(true);
     setTimeout(() => setCodeCopied(false), 2000);
   }

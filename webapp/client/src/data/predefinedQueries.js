@@ -177,23 +177,102 @@ const PREDEFINED_QUERIES = [
   },
 
   {
-    id: "set-component-chart-map",
-    name: "Set Component chart_map",
+    id: "unset-component-chart-map",
+    name: "Unset Component chart_map Field",
     category: "Component Operations",
-    description: "Set a chart_map field on a component using arrayFilters.",
+    description: "Remove a specific chart_map field from a component using arrayFilters + $unset (only when the current value matches).",
     type: "updateMany",
     params: [
-      { key: "lib", label: "Library", default: "clskldcmn", placeholder: "clskldcmn" },
-      { key: "cid", label: "Component CID", default: "Prognosis", placeholder: "Prognosis" },
+      { key: "lib", label: "Library", default: "clcmn", placeholder: "clcmn" },
+      { key: "cid", label: "Component CID", default: "CaregiverDigitalSign", placeholder: "CaregiverDigitalSign" },
       { key: "ver", label: "Version", default: "1.0", placeholder: "1.0" },
-      { key: "mapKey", label: "chart_map key", default: "Prognosis", placeholder: "Prognosis" },
-      { key: "mapValue", label: "chart_map value", default: "prognosis", placeholder: "prognosis" },
+      { key: "mapKey", label: "chart_map key to remove", default: "primary_clinician_co_sign_req", placeholder: "primary_clinician_co_sign_req" },
+      { key: "mapValue", label: "Current chart_map value", default: "Approve_sign.pri_cli_co_sign_req", placeholder: "Approve_sign.pri_cli_co_sign_req" },
+    ],
+    buildOperations(p) {
+      return [{
+        type: "updateMany",
+        filter: {
+          co: {
+            $elemMatch: {
+              lib: p.lib,
+              cid: p.cid,
+              ver: p.ver,
+              [`chart_map.${p.mapKey}`]: p.mapValue,
+            },
+          },
+        },
+        update: { $unset: { [`co.$[elem].chart_map.${p.mapKey}`]: "" } },
+        options: {
+          arrayFilters: [{
+            "elem.lib": p.lib,
+            "elem.cid": p.cid,
+            "elem.ver": p.ver,
+            [`elem.chart_map.${p.mapKey}`]: p.mapValue,
+          }],
+        },
+      }];
+    },
+  },
+
+  {
+    id: "set-component-meta-conditional",
+    name: "Set Component _meta Field (Conditional)",
+    category: "Component Operations",
+    description: "Set a _meta field on a component only when it is missing or has a different value, using arrayFilters.",
+    type: "updateMany",
+    params: [
+      { key: "lib", label: "Library", default: "clcmn", placeholder: "clcmn" },
+      { key: "cid", label: "Component CID", default: "CaregiverDigitalSign", placeholder: "CaregiverDigitalSign" },
+      { key: "ver", label: "Version", default: "1.0", placeholder: "1.0" },
+      { key: "metaField", label: "Meta field name", default: "primary_clinician_co_sign_req", placeholder: "primary_clinician_co_sign_req" },
+      { key: "metaValue", label: "Value", default: "Approve_sign.pri_cli_co_sign_req", placeholder: "Approve_sign.pri_cli_co_sign_req" },
+    ],
+    buildOperations(p) {
+      return [{
+        type: "updateMany",
+        filter: {
+          co: {
+            $elemMatch: {
+              lib: p.lib,
+              cid: p.cid,
+              ver: p.ver,
+              $or: [
+                { [`_meta.${p.metaField}`]: { $exists: false } },
+                { [`_meta.${p.metaField}`]: { $ne: p.metaValue } },
+              ],
+            },
+          },
+        },
+        update: { $set: { [`co.$[elem]._meta.${p.metaField}`]: p.metaValue } },
+        options: {
+          arrayFilters: [{
+            "elem.lib": p.lib,
+            "elem.cid": p.cid,
+            "elem.ver": p.ver,
+          }],
+        },
+      }];
+    },
+  },
+
+  {
+    id: "unset-component-meta",
+    name: "Unset Component meta Field",
+    category: "Component Operations",
+    description: "Remove a specific meta field from a component using arrayFilters + $unset.",
+    type: "updateMany",
+    params: [
+      { key: "lib", label: "Library", default: "clcmn", placeholder: "clcmn" },
+      { key: "cid", label: "Component CID", default: "CaregiverDigitalSign", placeholder: "CaregiverDigitalSign" },
+      { key: "ver", label: "Version", default: "1.0", placeholder: "1.0" },
+      { key: "metaField", label: "meta key to remove", default: "primary_clinician_co_sign_req", placeholder: "primary_clinician_co_sign_req" },
     ],
     buildOperations(p) {
       return [{
         type: "updateMany",
         filter: { co: { $elemMatch: { lib: p.lib, cid: p.cid, ver: p.ver } } },
-        update: { $set: { [`co.$[elem].chart_map.${p.mapKey}`]: p.mapValue } },
+        update: { $unset: { [`co.$[elem].meta.${p.metaField}`]: "" } },
         options: { arrayFilters: [{ "elem.lib": p.lib, "elem.cid": p.cid, "elem.ver": p.ver }] },
       }];
     },

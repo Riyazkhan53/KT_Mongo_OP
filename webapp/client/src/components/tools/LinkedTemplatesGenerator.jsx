@@ -4,6 +4,7 @@ import { generateLinkedTemplates, getTemplateDetail, mongoUpdateFields } from ".
 import LoadingSpinner from "../LoadingSpinner";
 import ErrorBanner from "../ErrorBanner";
 import { Link, Play, Download, Copy, Check, AlertTriangle, ChevronDown, ChevronRight } from "lucide-react";
+import { copyToClipboard } from "../../utils/clipboard";
 
 const FILTER_MODES = [
   { id: "category", label: "By Category" },
@@ -56,7 +57,7 @@ export default function LinkedTemplatesGenerator() {
 
   function handleCopy() {
     if (!result) return;
-    navigator.clipboard.writeText(result.mongoShellOutput);
+    copyToClipboard(result.mongoShellOutput);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }

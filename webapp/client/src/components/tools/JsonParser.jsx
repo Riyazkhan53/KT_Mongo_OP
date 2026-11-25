@@ -14,6 +14,7 @@ import {
   List,
   TreePine,
 } from "lucide-react";
+import { copyToClipboard } from "../../utils/clipboard";
 
 // ─── JSON Tree Node ──────────────────────────────────────────────────────────
 function JsonTreeNode({ keyName, value, path, depth = 0, defaultExpanded, onPathClick }) {
@@ -25,7 +26,7 @@ function JsonTreeNode({ keyName, value, path, depth = 0, defaultExpanded, onPath
   const entries = isObject ? Object.entries(value) : isArray ? value.map((v, i) => [i, v]) : [];
 
   function handleCopyPath() {
-    navigator.clipboard.writeText(path);
+    copyToClipboard(path);
     onPathClick?.(path);
   }
 
@@ -250,7 +251,7 @@ export default function JsonParser() {
   function copyOutput() {
     if (!parseResult.valid) return;
     const output = viewMode === "pretty" ? JSON.stringify(filteredData, null, 2) : JSON.stringify(filteredData);
-    navigator.clipboard.writeText(output);
+    copyToClipboard(output);
   }
 
   function downloadJson() {

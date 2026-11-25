@@ -9,6 +9,7 @@ import {
   explorerDeleteDocument,
 } from "../api";
 import ErrorBanner from "../components/ErrorBanner";
+import { copyToClipboard } from "../utils/clipboard";
 import {
   Database,
   FolderOpen,
@@ -335,10 +336,6 @@ export default function MongoExplorer() {
     } catch (err) {
       setError(err.message);
     }
-  }
-
-  function copyToClipboard(text) {
-    navigator.clipboard.writeText(text);
   }
 
   const totalPages = Math.ceil(totalDocs / pageSize);

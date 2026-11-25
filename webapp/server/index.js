@@ -1,9 +1,13 @@
+require("dotenv").config();
+
 const express = require("express");
 const cors = require("cors");
 const { MongoClient, ObjectId, Int32 } = require("mongodb");
 const fs = require("fs");
 const path = require("path");
 const { google } = require("googleapis");
+const mysql = require("mysql2/promise");
+const JSON5 = require("json5");
 
 // Google Sheets service account key — resolve relative to project root
 const GSHEET_KEY_FILE = path.join(__dirname, "..", "..", "storied-phalanx-457910-a2-4b6a9f58194a.json");
@@ -17,12 +21,136 @@ const DEFAULT_URI = "mongodb://192.168.7.164:27017";
 const DEFAULT_DB = "wrk-cdp_plt_ds";
 const DEFAULT_COLLECTION = "knd_templates";
 
+// ─── Helper: parse Mongo-shell-style custom filter snippets ─────────────────────
+function parseCustomFilterSnippet(str) {
+  if (!str || !str.trim()) return {};
+  // JSON5 tolerates unquoted keys, single quotes, trailing commas, etc.
+  return JSON5.parse(`{${str}}`);
+}
+
+// ─── Helpers: mark duplicate records deleted (isDeleted + ts bump) ─────────────
+// "code,description | name" -> [["code","description"],["name"]]
+function normalizeMatchFieldSets(input) {
+  if (Array.isArray(input)) {
+    if (input.every((t) => Array.isArray(t))) {
+      return input.map((g) => g.map(String).filter(Boolean)).filter((g) => g.length);
+    }
+    const flat = input.map(String).filter(Boolean);
+    return flat.length ? [flat] : [];
+  }
+  return String(input || "")
+    .split("|")
+    .map((part) => part.split(",").map((s) => s.trim()).filter(Boolean))
+    .filter((g) => g.length);
+}
+
+function dedupRecordTs(rec) {
+  const n = Number(rec && rec.ts);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function dedupKeyOf(rec, fields) {
+  const parts = [];
+  for (const f of fields) {
+    const v = rec[f];
+    if (v === undefined || v === null || String(v).trim() === "") return null;
+    parts.push(String(v).trim().toLowerCase());
+  }
+  return parts.join(" | ");
+}
+
+function dedupGroupIndexes(arr, fields) {
+  const groups = new Map();
+  arr.forEach((rec, i) => {
+    if (!rec || typeof rec !== "object" || Array.isArray(rec)) return;
+    if (rec.isDeleted === true) return;
+    const k = dedupKeyOf(rec, fields);
+    if (k === null) return;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(i);
+  });
+  return groups;
+}
+
+function dedupIsBetter(arr, candidateIdx, bestIdx, keep) {
+  const tc = dedupRecordTs(arr[candidateIdx]);
+  const tb = dedupRecordTs(arr[bestIdx]);
+  if (tc !== tb) return keep === "oldest" ? tc < tb : tc > tb;
+  return keep === "oldest" ? candidateIdx < bestIdx : candidateIdx > bestIdx;
+}
+
+function dedupArrayRecords(arr, fieldSets, keep, tsBump) {
+  let usedFields = null;
+  let dupGroups = null;
+  for (const fields of fieldSets) {
+    const groups = [...dedupGroupIndexes(arr, fields).entries()].filter(([, idxs]) => idxs.length > 1);
+    if (groups.length) {
+      usedFields = fields;
+      dupGroups = groups;
+      break;
+    }
+  }
+  if (!usedFields) return { marked: 0, usedFields: null, groups: [] };
+
+  const groupsReport = [];
+  let marked = 0;
+  for (const [key, idxs] of dupGroups) {
+    const keptIdx = idxs.reduce(
+      (best, i) => (dedupIsBetter(arr, i, best, keep) ? i : best),
+      idxs[0]
+    );
+    const deletedIds = [];
+    for (const i of idxs) {
+      if (i === keptIdx) continue;
+      const rec = arr[i];
+      rec.isDeleted = true;
+      const t = Number(rec.ts);
+      rec.ts = String(Number.isFinite(t) ? t + tsBump : Date.now());
+      deletedIds.push(rec.id != null ? String(rec.id) : `idx:${i}`);
+      marked++;
+    }
+    groupsReport.push({
+      key,
+      keptIndex: keptIdx,
+      keptId: arr[keptIdx].id != null ? String(arr[keptIdx].id) : `idx:${keptIdx}`,
+      deletedIds,
+    });
+  }
+  return { marked, usedFields, groups: groupsReport };
+}
+
+// Deep-walks `node` in place, dedups every array of record-like objects, and
+// fills `report` = { marked, arrays: [{ path, recordCount, matchFields, marked, groups }] }
+function dedupRecordsDeep(node, fieldSets, keep, tsBump, report, path) {
+  if (Array.isArray(node)) {
+    if (node.length >= 2 && node.some((el) => el && typeof el === "object" && !Array.isArray(el))) {
+      const res = dedupArrayRecords(node, fieldSets, keep, tsBump);
+      if (res.marked) {
+        report.marked += res.marked;
+        report.arrays.push({
+          path,
+          recordCount: node.length,
+          matchFields: res.usedFields,
+          marked: res.marked,
+          groups: res.groups,
+        });
+      }
+    }
+    node.forEach((el, i) => dedupRecordsDeep(el, fieldSets, keep, tsBump, report, `${path}[${i}]`));
+  } else if (node && typeof node === "object") {
+    for (const [k, v] of Object.entries(node)) {
+      dedupRecordsDeep(v, fieldSets, keep, tsBump, report, path === "$" ? `$.${k}` : `${path}.${k}`);
+    }
+  }
+}
+
 // ─── Helper: get a Mongo client + collection ────────────────────────────────
 async function getConnection(uri, dbName, collName) {
   const client = new MongoClient(uri || DEFAULT_URI);
   await client.connect();
-  const collection = client.db(dbName || DEFAULT_DB).collection(collName || DEFAULT_COLLECTION);
-  return { client, collection };
+  const db = client.db(dbName || DEFAULT_DB);
+  const collection = db.collection(collName || DEFAULT_COLLECTION);
+  return { client, db, collection };
 }
 
 // ─── GET /api/health ─────────────────────────────────────────────────────────
@@ -190,9 +318,88 @@ app.post("/api/templates/search-by-name", async (req, res) => {
   }
 });
 
+app.post("/api/templates/search-by-linked-subform", async (req, res) => {
+  const { uri, database, collection, componentCid, subformTemplateId, limit } = req.body;
+  const cid = typeof componentCid === "string" ? componentCid.trim() : "";
+  const templateId = typeof subformTemplateId === "string" ? subformTemplateId.trim() : "";
+  if (!cid || !templateId) return res.status(400).json({ error: "Component CID and subform template ID are required" });
+
+  let client;
+  try {
+    const conn = await getConnection(uri, database, collection);
+    client = conn.client;
+    const query = { co: { $elemMatch: { cid, "init.linkedTemplates.templateId": templateId } } };
+    const maxResults = Math.min(Math.max(Number(limit) || 50, 1), 200);
+    const templates = await conn.collection
+      .find(query, { projection: { _id: 0, name: 1, template_id: 1 } })
+      .limit(maxResults)
+      .toArray();
+    res.json({ count: templates.length, data: templates });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  } finally {
+    if (client) await client.close();
+  }
+});
+
+// ─── POST /api/templates/search-components  — autocomplete search components by name
+app.post("/api/templates/search-components", async (req, res) => {
+  const { uri, database, searchText, limit } = req.body;
+  let client;
+  try {
+    if (!searchText || !searchText.trim()) return res.json({ count: 0, data: [] });
+    const conn = await getConnection(uri, database);
+    client = conn.client;
+
+    const escaped = searchText.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = escaped.replace(/\s+/g, ".*");
+    const maxResults = Math.min(Number(limit) || 50, 200);
+
+    const components = await conn.db.collection("components")
+      .find({ name: { $regex: pattern, $options: "i" } })
+      .limit(maxResults)
+      .project({ _id: 1, name: 1, cLib: 1, templates: 1 })
+      .toArray();
+
+    const options = [];
+    components.forEach(doc => {
+      const lib = doc.cLib || "";
+      let cid = doc._id;
+      if (lib && String(cid).startsWith(`${lib}-`)) {
+        cid = String(cid).slice(lib.length + 1);
+      }
+      const name = doc.name || cid;
+      const versions = Array.isArray(doc.templates) ? doc.templates : [];
+      versions.forEach(tpl => {
+        const ver = tpl && (tpl.version || tpl.ver) ? (tpl.version || tpl.ver) : "1.0";
+        options.push({
+          label: `${name} (v${ver})`,
+          lib,
+          cid,
+          ver,
+        });
+      });
+      if (versions.length === 0) {
+        options.push({
+          label: `${name}`,
+          lib,
+          cid,
+          ver: "1.0",
+        });
+      }
+    });
+
+    res.json({ count: options.length, data: options });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  } finally {
+    if (client) await client.close();
+  }
+});
+
 // ─── POST /api/templates/by-category  — fetch by category / filters ──────────
 app.post("/api/templates/by-category", async (req, res) => {
-  const { uri, database, collection, category, careType, isTest, purpose, componentCid, componentVer, customFields } = req.body;
+  const { uri, database, collection, category, careType, isTest, purpose, componentCid, componentVer, componentLib, customFields } = req.body;
   let client;
   try {
     const conn = await getConnection(uri, database, collection);
@@ -203,8 +410,13 @@ app.post("/api/templates/by-category", async (req, res) => {
     if (careType) query.care_type = careType;
     if (isTest === false || isTest === "false") query.isTest = { $ne: true };
     if (purpose) query.purpose = { $regex: purpose, $options: "i" };
-    if (componentCid) query["co.cid"] = componentCid;
-    if (componentVer) query["co.ver"] = componentVer;
+    if (componentCid || componentVer || componentLib) {
+      const coMatch = {};
+      if (componentCid) coMatch.cid = componentCid;
+      if (componentVer) coMatch.ver = componentVer;
+      if (componentLib) coMatch.lib = componentLib;
+      query.co = { $elemMatch: coMatch };
+    }
 
     // Custom field filters
     if (Array.isArray(customFields)) {
@@ -952,6 +1164,746 @@ app.post("/api/tools/component-data-by-keyspace", async (req, res) => {
     return res.status(500).json({ error: err.message });
   } finally {
     if (client) await client.close();
+  }
+});
+
+// ─── POST /api/tools/whole-knd-by-keyspace  — fetch full knd_form document(s) ─
+app.post("/api/tools/whole-knd-by-keyspace", async (req, res) => {
+  const { uri, keyspaceId, orgId } = req.body;
+  let client;
+  try {
+    if (!keyspaceId || !String(keyspaceId).trim()) {
+      return res.status(400).json({ error: "keyspaceId is required" });
+    }
+    if (!orgId || !String(orgId).trim()) {
+      return res.status(400).json({ error: "orgId is required" });
+    }
+
+    const trimmedKeyspaceId = String(keyspaceId).trim();
+    const trimmedOrgId = String(orgId).trim();
+    const dbName = `wrk-cdp_docs_ds-${trimmedOrgId}`;
+    const collectionName = "knd_form";
+
+    client = new MongoClient(uri || DEFAULT_URI);
+    await client.connect();
+
+    const docs = await client
+      .db(dbName)
+      .collection(collectionName)
+      .find({ keyspace_id: trimmedKeyspaceId })
+      .sort({ _id: -1 })
+      .limit(25)
+      .toArray();
+
+    if (!docs.length) {
+      return res.status(404).json({
+        error: `No documents found in ${dbName}.${collectionName} for keyspace_id ${trimmedKeyspaceId}`,
+      });
+    }
+
+    return res.json({
+      success: true,
+      dbName,
+      collection: collectionName,
+      count: docs.length,
+      data: docs,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  } finally {
+    if (client) await client.close();
+  }
+});
+
+// ─── POST /api/tools/component-knd-by-keyspace  — fetch component data object ──
+app.post("/api/tools/component-knd-by-keyspace", async (req, res) => {
+  const { uri, keyspaceId, orgId, componentName, componentLib, componentVer } = req.body;
+  let client;
+  try {
+    if (!keyspaceId || !String(keyspaceId).trim()) {
+      return res.status(400).json({ error: "keyspaceId is required" });
+    }
+    if (!orgId || !String(orgId).trim()) {
+      return res.status(400).json({ error: "orgId is required" });
+    }
+    if (!componentName || !String(componentName).trim()) {
+      return res.status(400).json({ error: "componentName is required" });
+    }
+
+    const lib = String(componentLib || "clskldcmn").trim();
+    const ver = String(componentVer || "1_0").trim();
+    const trimmedKeyspaceId = String(keyspaceId).trim();
+    const trimmedOrgId = String(orgId).trim();
+    const dbName = `wrk-cdp_docs_ds-${trimmedOrgId}`;
+    const collectionName = "knd_form";
+    const collectionKey = `${trimmedKeyspaceId}.${lib}_${String(componentName).trim()}_${ver}`;
+
+    client = new MongoClient(uri || DEFAULT_URI);
+    await client.connect();
+
+    const docs = await client
+      .db(dbName)
+      .collection(collectionName)
+      .find({ keyspace_id: trimmedKeyspaceId })
+      .sort({ _id: -1 })
+      .limit(25)
+      .toArray();
+
+    if (!docs.length) {
+      return res.status(404).json({
+        error: `No documents found in ${dbName}.${collectionName} for keyspace_id ${trimmedKeyspaceId}`,
+      });
+    }
+
+    function findComponentNode(obj, expectedKey) {
+      if (!obj || typeof obj !== "object") return null;
+
+      const objectMatches =
+        (obj.n === "co" && obj.k === expectedKey && obj.d && typeof obj.d === "object") ||
+        (obj.d && typeof obj.d === "object" && obj.d.CollectionKey === expectedKey);
+      if (objectMatches) return obj;
+
+      if (Array.isArray(obj)) {
+        for (const item of obj) {
+          const match = findComponentNode(item, expectedKey);
+          if (match) return match;
+        }
+        return null;
+      }
+
+      for (const value of Object.values(obj)) {
+        const match = findComponentNode(value, expectedKey);
+        if (match) return match;
+      }
+      return null;
+    }
+
+    let matchedNode = null;
+    for (const doc of docs) {
+      matchedNode = findComponentNode(doc, collectionKey);
+      if (matchedNode) break;
+    }
+
+    if (!matchedNode || !matchedNode.d || typeof matchedNode.d !== "object") {
+      return res.status(404).json({
+        error: `Component data not found for CollectionKey ${collectionKey}`,
+      });
+    }
+
+    const cleaned = { ...matchedNode.d };
+    delete cleaned.ts;
+    delete cleaned.CollectionKey;
+    delete cleaned.linkedTemplates;
+
+    return res.json({
+      success: true,
+      dbName,
+      collection: collectionName,
+      collectionKey,
+      data: cleaned,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  } finally {
+    if (client) await client.close();
+  }
+});
+
+// ─── POST /api/tools/whole-chart-by-admit  — fetch full chart document(s) ─────
+app.post("/api/tools/whole-chart-by-admit", async (req, res) => {
+  const { uri, admitId, orgId } = req.body;
+  let client;
+  try {
+    if (!admitId || !String(admitId).trim()) {
+      return res.status(400).json({ error: "admitId is required" });
+    }
+    if (!orgId || !String(orgId).trim()) {
+      return res.status(400).json({ error: "orgId is required" });
+    }
+
+    const trimmedAdmitId = String(admitId).trim();
+    const trimmedOrgId = String(orgId).trim();
+    const dbName = `wrk-cdp_docs_ds-${trimmedOrgId}`;
+    const collectionName = "chart";
+
+    client = new MongoClient(uri || DEFAULT_URI);
+    await client.connect();
+
+    const docs = await client
+      .db(dbName)
+      .collection(collectionName)
+      .find({ admit_id: trimmedAdmitId })
+      .sort({ _id: -1 })
+      .limit(25)
+      .toArray();
+
+    if (!docs.length) {
+      return res.status(404).json({
+        error: `No documents found in ${dbName}.${collectionName} for admit_id ${trimmedAdmitId}`,
+      });
+    }
+
+    return res.json({
+      success: true,
+      dbName,
+      collection: collectionName,
+      count: docs.length,
+      data: docs,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  } finally {
+    if (client) await client.close();
+  }
+});
+
+// ─── POST /api/tools/component-chart-by-admit  — fetch chart section by key ──
+app.post("/api/tools/component-chart-by-admit", async (req, res) => {
+  const { uri, admitId, orgId, sectionKey } = req.body;
+  let client;
+  try {
+    if (!admitId || !String(admitId).trim()) {
+      return res.status(400).json({ error: "admitId is required" });
+    }
+    if (!orgId || !String(orgId).trim()) {
+      return res.status(400).json({ error: "orgId is required" });
+    }
+    if (!sectionKey || !String(sectionKey).trim()) {
+      return res.status(400).json({ error: "sectionKey is required" });
+    }
+
+    const trimmedAdmitId = String(admitId).trim();
+    const trimmedOrgId = String(orgId).trim();
+    const trimmedSectionKey = String(sectionKey).trim();
+    const dbName = `wrk-cdp_docs_ds-${trimmedOrgId}`;
+    const collectionName = "chart";
+
+    client = new MongoClient(uri || DEFAULT_URI);
+    await client.connect();
+
+    const docs = await client
+      .db(dbName)
+      .collection(collectionName)
+      .find({ admit_id: trimmedAdmitId })
+      .sort({ _id: -1 })
+      .limit(25)
+      .toArray();
+
+    if (!docs.length) {
+      return res.status(404).json({
+        error: `No documents found in ${dbName}.${collectionName} for admit_id ${trimmedAdmitId}`,
+      });
+    }
+
+    const matchedDoc = docs[0];
+    const sectionData = matchedDoc[trimmedSectionKey];
+    if (sectionData === undefined) {
+      return res.status(404).json({
+        error: `Section "${trimmedSectionKey}" not found on chart document for admit_id ${trimmedAdmitId}`,
+      });
+    }
+
+    return res.json({
+      success: true,
+      dbName,
+      collection: collectionName,
+      admit_id: trimmedAdmitId,
+      sectionKey: trimmedSectionKey,
+      data: sectionData,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  } finally {
+    if (client) await client.close();
+  }
+});
+
+// ─── POST /api/tools/knd-by-instance  ─ fetch keyspace_ids from external instance ─
+app.post("/api/tools/knd-by-instance", async (req, res) => {
+  const { uri, baseUrl, admitIds, authToken, cookie, orgId, fetchKndDocs } = req.body;
+  let client;
+  try {
+    if (!admitIds) {
+      return res.status(400).json({ error: "admitIds is required" });
+    }
+    if (!authToken || !String(authToken).trim()) {
+      return res.status(400).json({ error: "authToken is required" });
+    }
+    if (fetchKndDocs && (!orgId || !String(orgId).trim())) {
+      return res.status(400).json({ error: "orgId is required when fetching KND documents" });
+    }
+
+    const instanceUrl = (baseUrl || "https://mjhs.kantimehealth.net").replace(/\/$/, "");
+    const rawIds = Array.isArray(admitIds)
+      ? admitIds
+      : String(admitIds)
+          .split(/[\n,]+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+
+    if (!rawIds.length) {
+      return res.status(400).json({ error: "At least one admit_id is required" });
+    }
+
+    const headers = {
+      Authorization: `Bearer ${String(authToken).trim()}`,
+    };
+    if (cookie && String(cookie).trim()) {
+      headers.Cookie = String(cookie).trim();
+    }
+
+    const results = [];
+    for (const admitId of rawIds) {
+      try {
+        const response = await fetch(`${instanceUrl}/phx/api/syncp/v2/${encodeURIComponent(admitId)}/doc`, { headers });
+        if (!response.ok) {
+          results.push({
+            admit_id: admitId,
+            keyspace_ids: [],
+            error: `HTTP ${response.status}`,
+          });
+          continue;
+        }
+        const json = await response.json();
+        const keyspaceIds = (json.result || [])
+          .map((d) => d && d.keySpaceId)
+          .filter(Boolean);
+
+        const item = { admit_id: admitId, keyspace_ids: keyspaceIds };
+
+        if (fetchKndDocs && keyspaceIds.length) {
+          const trimmedOrgId = String(orgId).trim();
+          const dbName = `wrk-cdp_docs_ds-${trimmedOrgId}`;
+          const collectionName = "knd_form";
+          client = new MongoClient(uri || DEFAULT_URI);
+          await client.connect();
+          const docs = await client
+            .db(dbName)
+            .collection(collectionName)
+            .find({ keyspace_id: { $in: keyspaceIds } })
+            .sort({ _id: -1 })
+            .limit(100)
+            .toArray();
+          item.knd_docs = docs;
+          await client.close();
+          client = null;
+        }
+
+        results.push(item);
+      } catch (err) {
+        results.push({
+          admit_id: admitId,
+          keyspace_ids: [],
+          error: err.message,
+        });
+      }
+    }
+
+    return res.json({
+      success: true,
+      instanceUrl,
+      fetchKndDocs: !!fetchKndDocs,
+      results,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  } finally {
+    if (client) await client.close();
+  }
+});
+
+// ─── POST /api/tools/knd-component-by-instance  ─ fetch a component from KND via external instance API ─
+app.post("/api/tools/knd-component-by-instance", async (req, res) => {
+  const { baseUrl, keyspaceIds, componentKey, authToken, cookie, exactMatch } = req.body;
+  try {
+    if (!keyspaceIds) {
+      return res.status(400).json({ error: "keyspaceIds is required" });
+    }
+    if (!authToken || !String(authToken).trim()) {
+      return res.status(400).json({ error: "authToken is required" });
+    }
+    if (!componentKey || !String(componentKey).trim()) {
+      return res.status(400).json({ error: "componentKey is required" });
+    }
+
+    const instanceUrl = (baseUrl || "https://mjhs.kantimehealth.net").replace(/\/$/, "");
+    const trimmedComponentKey = String(componentKey).trim();
+    const useExactMatch = !!exactMatch;
+
+    let entries = [];
+    const raw = typeof keyspaceIds === "string" ? keyspaceIds.trim() : keyspaceIds;
+    if (Array.isArray(raw)) {
+      entries = raw.map((item) => (typeof item === "string" ? { keyspace_id: item } : item));
+    } else {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          entries = parsed.map((item) =>
+            typeof item === "string" ? { keyspace_id: item } : item
+          );
+        } else {
+          throw new Error("expected array");
+        }
+      } catch {
+        entries = String(raw)
+          .split(/[\n,]+/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((keyspace_id) => ({ keyspace_id }));
+      }
+    }
+
+    if (!entries.length) {
+      return res.status(400).json({ error: "At least one keyspace_id is required" });
+    }
+
+    const headers = {
+      Authorization: `Bearer ${String(authToken).trim()}`,
+    };
+    if (cookie && String(cookie).trim()) {
+      headers.Cookie = String(cookie).trim();
+    }
+
+    const results = [];
+    const failed = [];
+    const seen = new Set();
+
+    for (const entry of entries) {
+      const keyspace_id = entry && entry.keyspace_id;
+      if (!keyspace_id || !String(keyspace_id).trim()) continue;
+      const trimmedKeyspaceId = String(keyspace_id).trim();
+      if (seen.has(trimmedKeyspaceId)) continue;
+      seen.add(trimmedKeyspaceId);
+
+      try {
+        const response = await fetch(`${instanceUrl}/phx/api/cdocp/v1/${encodeURIComponent(trimmedKeyspaceId)}/docs`, { headers });
+        if (!response.ok) {
+          failed.push({ keyspace_id: trimmedKeyspaceId, status: response.status });
+          continue;
+        }
+        const json = await response.json();
+        const sections = (json && json.result && json.result.dataSections) || [];
+        const match = sections.find((s) => {
+          if (!s || !s.k) return false;
+          const k = String(s.k);
+          return useExactMatch ? k === trimmedComponentKey : k.includes(trimmedComponentKey);
+        });
+
+        const output = { keyspace_id: trimmedKeyspaceId };
+        if (match && match.d) {
+          output.d = match.d;
+        } else {
+          output.d = {};
+        }
+        for (const [key, value] of Object.entries(entry)) {
+          if (key !== "keyspace_id") output[key] = value;
+        }
+        results.push(output);
+      } catch (err) {
+        failed.push({ keyspace_id: trimmedKeyspaceId, error: err.message });
+      }
+    }
+
+    return res.json({
+      success: true,
+      instanceUrl,
+      componentKey: trimmedComponentKey,
+      exactMatch: useExactMatch,
+      count: results.length,
+      failedCount: failed.length,
+      results,
+      failed,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── POST /api/tools/update-knd-component  ─ push component updates to external KND instance API ─
+app.post("/api/tools/update-knd-component", async (req, res) => {
+  const { baseUrl, authToken, cookie, componentKey, entries, method, incrementTs, dedup, dedupMatchFields, dedupKeep } = req.body;
+  try {
+    if (!baseUrl || !String(baseUrl).trim()) {
+      return res.status(400).json({ error: "baseUrl is required" });
+    }
+    if (!authToken || !String(authToken).trim()) {
+      return res.status(400).json({ error: "authToken is required" });
+    }
+    if (!componentKey || !String(componentKey).trim()) {
+      return res.status(400).json({ error: "componentKey is required" });
+    }
+    if (!Array.isArray(entries) || !entries.length) {
+      return res.status(400).json({ error: "entries array is required" });
+    }
+
+    const trimmedComponentKey = String(componentKey).trim();
+
+    const normalizedEntries = entries.map((entry) => {
+      if (!entry) return entry;
+      const copy = { ...entry };
+      if (copy.jsonData && typeof copy.jsonData === "string" && !copy.d) {
+        try {
+          copy.d = JSON.parse(copy.jsonData);
+        } catch (err) {
+          // leave jsonData as-is; will fail validation below
+        }
+      }
+      if (!copy.keyspace_id && copy.collectionKey && typeof copy.collectionKey === "string") {
+        const suffix = `.${trimmedComponentKey}`;
+        if (copy.collectionKey.endsWith(suffix)) {
+          copy.keyspace_id = copy.collectionKey.slice(0, -suffix.length);
+        }
+      }
+      return copy;
+    });
+
+    const instanceUrl = String(baseUrl).trim().replace(/\/$/, "");
+    const httpMethod = ["POST", "PUT", "PATCH"].includes(String(method || "PUT").toUpperCase())
+      ? String(method || "PUT").toUpperCase()
+      : "PUT";
+    const shouldIncrementTs = incrementTs !== false;
+    const shouldDedup = dedup === true;
+    const dedupFieldSets = normalizeMatchFieldSets(
+      dedupMatchFields === undefined ? "code,description | allergyClassId,description" : dedupMatchFields
+    );
+    const dedupKeepMode = dedupKeep === "oldest" ? "oldest" : "newest";
+
+    const headers = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${String(authToken).trim()}`,
+    };
+    if (cookie && String(cookie).trim()) {
+      headers.Cookie = String(cookie).trim();
+    }
+
+    const results = [];
+    const failed = [];
+    let totalDedupMarked = 0;
+
+    for (const entry of normalizedEntries) {
+      const keyspaceId = entry && entry.keyspace_id;
+      let d = entry && entry.d;
+      if (!keyspaceId || !String(keyspaceId).trim()) {
+        failed.push({ entry, error: "keyspace_id is required" });
+        continue;
+      }
+      if (!d || typeof d !== "object" || Array.isArray(d)) {
+        failed.push({ keyspace_id: keyspaceId, error: "d must be an object" });
+        continue;
+      }
+
+      const trimmedKeyspaceId = String(keyspaceId).trim();
+      const collectionKey = d.CollectionKey || `${trimmedKeyspaceId}.${trimmedComponentKey}`;
+
+      let dedupReport = null;
+      if (shouldDedup && dedupFieldSets.length) {
+        dedupReport = { marked: 0, arrays: [], fieldSets: dedupFieldSets, keep: dedupKeepMode, tsBump: 1500 };
+        dedupRecordsDeep(d, dedupFieldSets, dedupKeepMode, 1500, dedupReport, "$");
+        totalDedupMarked += dedupReport.marked;
+      }
+
+      if (shouldIncrementTs && d.ts && !Number.isNaN(Number(d.ts))) {
+        d = { ...d, ts: String(Number(d.ts) + 1500) };
+      }
+
+      const payload = [
+        {
+          collectionKey,
+          jsonData: JSON.stringify(d, null, 4).replace(/\n/g, "\r\n"),
+        },
+      ];
+
+      try {
+        const response = await fetch(
+          `${instanceUrl}/phx/api/syncp/v1/knd/${encodeURIComponent(trimmedKeyspaceId)}/comps`,
+          {
+            method: httpMethod,
+            headers,
+            body: JSON.stringify(payload),
+          }
+        );
+
+        const responseText = await response.text();
+        let responseJson;
+        try {
+          responseJson = responseText ? JSON.parse(responseText) : {};
+        } catch {
+          responseJson = { raw: responseText };
+        }
+
+        if (!response.ok) {
+          failed.push({
+            keyspace_id: trimmedKeyspaceId,
+            status: response.status,
+            response: responseJson,
+            ...(dedupReport ? { dedup: dedupReport } : {}),
+          });
+          continue;
+        }
+
+        results.push({
+          keyspace_id: trimmedKeyspaceId,
+          collectionKey,
+          status: response.status,
+          response: responseJson,
+          ...(dedupReport ? { dedup: dedupReport } : {}),
+        });
+      } catch (err) {
+        failed.push({
+          keyspace_id: trimmedKeyspaceId,
+          error: err.message,
+          ...(dedupReport ? { dedup: dedupReport } : {}),
+        });
+      }
+    }
+
+    return res.json({
+      success: true,
+      instanceUrl,
+      endpoint: "/phx/api/syncp/v1/knd/{keyspace_id}/comps",
+      componentKey: trimmedComponentKey,
+      method: httpMethod,
+      incrementTs: shouldIncrementTs,
+      dedup: shouldDedup,
+      dedupMarked: shouldDedup ? totalDedupMarked : 0,
+      updated: results.length,
+      failedCount: failed.length,
+      results,
+      failed,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/tools/fire-knd-metadata-event", async (req, res) => {
+  const { baseUrl, authToken, sessionId, keyspaceIds, data } = req.body;
+  let origin;
+  try {
+    const url = new URL(String(baseUrl || "https://mjhs.kantimehealth.net"));
+    if (url.protocol !== "https:" || !url.hostname.endsWith(".kantimehealth.net") || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+      return res.status(400).json({ error: "Use an HTTPS KanTime instance base URL" });
+    }
+    origin = url.origin;
+  } catch {
+    return res.status(400).json({ error: "Invalid instance base URL" });
+  }
+  if (!authToken || !String(authToken).trim() || !sessionId || !String(sessionId).trim()) {
+    return res.status(400).json({ error: "Bearer token and kt_session_id are required" });
+  }
+  if (/[\r\n]/.test(String(authToken)) || !/^[A-Za-z0-9_-]+$/.test(String(sessionId).trim())) {
+    return res.status(400).json({ error: "Invalid token or kt_session_id format" });
+  }
+  if (!keyspaceIds || (typeof keyspaceIds !== "string" && !Array.isArray(keyspaceIds))) {
+    return res.status(400).json({ error: "Provide one or more keyspace IDs" });
+  }
+
+  let entries = keyspaceIds;
+  if (typeof entries === "string") {
+    const text = entries.trim();
+    if (text.startsWith("[")) {
+      try {
+        entries = JSON.parse(text);
+      } catch {
+        return res.status(400).json({ error: "Invalid keyspace ID JSON array" });
+      }
+    } else {
+      entries = text.split(/[,\r\n]+/);
+    }
+  }
+  if (!Array.isArray(entries) || !entries.length) {
+    return res.status(400).json({ error: "Provide a nonempty array of keyspace IDs" });
+  }
+  const ids = entries.map((entry) => {
+    const id = typeof entry === "string" ? entry : entry && (entry.id || entry.keyspace_id);
+    return typeof id === "string" ? id.trim() : "";
+  });
+  if (ids.some((id) => !id) || new Set(ids).size !== ids.length) {
+    return res.status(400).json({ error: "Each keyspace ID must be a unique nonempty string" });
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data) || !Object.keys(data).length) {
+    return res.status(400).json({ error: "data must be a nonempty JSON object" });
+  }
+
+  const results = [];
+  const failed = [];
+  const headers = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${String(authToken).trim().replace(/^Bearer\s+/i, "")}`,
+    Cookie: `kt_session_id=${String(sessionId).trim()}`,
+  };
+  for (const [index, id] of ids.entries()) {
+    if (index) await new Promise((resolve) => setTimeout(resolve, 200));
+    try {
+      const response = await fetch(`${origin}/phx/api/cmply/v2/knd/${encodeURIComponent(id)}`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ event: "evt_knd_metadata_updated", data }),
+        redirect: "error",
+      });
+      const body = (await response.text()).slice(0, 300);
+      (response.ok ? results : failed).push({ id, status: response.status, body });
+      if (response.status === 401 || response.status === 403) {
+        for (const remaining of ids.slice(index + 1)) failed.push({ id: remaining, error: "Skipped after authorization failure" });
+        break;
+      }
+    } catch (err) {
+      failed.push({ id, error: err.message });
+    }
+  }
+  return res.json({ success: failed.length === 0, updated: results.length, failedCount: failed.length, results, failed });
+});
+
+// ─── POST /api/tools/create-knd-template  ─ create a new KND template via external instance API ─
+app.post("/api/tools/create-knd-template", async (req, res) => {
+  const { baseUrl, authToken, cookie, payload } = req.body;
+  try {
+    if (!baseUrl || !String(baseUrl).trim()) {
+      return res.status(400).json({ error: "baseUrl is required" });
+    }
+    if (!authToken || !String(authToken).trim()) {
+      return res.status(400).json({ error: "authToken is required" });
+    }
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      return res.status(400).json({ error: "payload must be a template object" });
+    }
+    if (!payload.name || !String(payload.name).trim()) {
+      return res.status(400).json({ error: "payload.name is required" });
+    }
+
+    const instanceUrl = String(baseUrl).trim().replace(/\/$/, "");
+    const headers = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${String(authToken).trim()}`,
+    };
+    if (cookie && String(cookie).trim()) {
+      headers.Cookie = String(cookie).trim();
+    }
+
+    const targetUrl = `${instanceUrl}/phx/api/cdocp/v1/knd-templates`;
+    const response = await fetch(targetUrl, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    });
+
+    const responseText = await response.text();
+    let responseJson;
+    try {
+      responseJson = responseText ? JSON.parse(responseText) : {};
+    } catch {
+      responseJson = { raw: responseText };
+    }
+
+    return res.status(response.status).json({
+      success: response.ok,
+      instanceUrl,
+      endpoint: "/phx/api/cdocp/v1/knd-templates",
+      status: response.status,
+      response: responseJson,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
   }
 });
 
@@ -1848,6 +2800,11 @@ app.post("/api/templates/search-rules", async (req, res) => {
 
 function buildTemplateIdFilter(templateId) {
   if (!templateId) return {};
+  if (Array.isArray(templateId)) {
+    const ids = templateId.map(s => String(s).trim()).filter(Boolean);
+    if (!ids.length) return {};
+    return ids.length === 1 ? { template_id: ids[0] } : { template_id: { $in: ids } };
+  }
   if (String(templateId).includes(",")) {
     const ids = String(templateId).split(",").map(s => s.trim()).filter(Boolean);
     return { template_id: { $in: ids } };
@@ -1870,7 +2827,7 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
       const filter = { ...buildTemplateIdFilter(templateId), co: { $elemMatch: { lib, cid, ver } } };
       if (customFilterOutside && customFilterOutside.trim()) {
         try {
-          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          const customObj = parseCustomFilterSnippet(customFilterOutside);
           Object.assign(filter, customObj);
         } catch (e) {
           return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
@@ -1882,13 +2839,55 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
       return res.json({ success: true, matchedCount: r.matchedCount, modifiedCount: r.modifiedCount });
     }
 
+    if (queryType === "add-cdeps") {
+      // $addToSet co.$[x].cdeps with { cid, lib, ver } objects
+      const { lib, cid, ver, templateId, cdeps, customFilterOutside } = params;
+      if (!Array.isArray(cdeps) || cdeps.length === 0) {
+        return res.status(400).json({ error: "cdeps must be a non-empty array of { cid, lib, ver } objects" });
+      }
+      const filter = { ...buildTemplateIdFilter(templateId), co: { $elemMatch: { lib, cid, ver } } };
+      if (customFilterOutside && customFilterOutside.trim()) {
+        try {
+          const customObj = parseCustomFilterSnippet(customFilterOutside);
+          Object.assign(filter, customObj);
+        } catch (e) {
+          return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
+        }
+      }
+      const update = { $addToSet: { "co.$[x].cdeps": { $each: cdeps } } };
+      const options = { arrayFilters: [{ "x.cid": cid, "x.lib": lib, "x.ver": ver }] };
+      const r = await col.updateMany(filter, update, options);
+      return res.json({ success: true, matchedCount: r.matchedCount, modifiedCount: r.modifiedCount });
+    }
+
+    if (queryType === "remove-cdeps") {
+      // $pull co.$[x].cdeps matching { cid, lib, ver } objects
+      const { lib, cid, ver, templateId, cdeps, customFilterOutside } = params;
+      if (!Array.isArray(cdeps) || cdeps.length === 0) {
+        return res.status(400).json({ error: "cdeps must be a non-empty array of { cid, lib, ver } objects" });
+      }
+      const filter = { ...buildTemplateIdFilter(templateId), co: { $elemMatch: { lib, cid, ver } } };
+      if (customFilterOutside && customFilterOutside.trim()) {
+        try {
+          const customObj = parseCustomFilterSnippet(customFilterOutside);
+          Object.assign(filter, customObj);
+        } catch (e) {
+          return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
+        }
+      }
+      const update = { $pull: { "co.$[x].cdeps": { $in: cdeps } } };
+      const options = { arrayFilters: [{ "x.cid": cid, "x.lib": lib, "x.ver": ver }] };
+      const r = await col.updateMany(filter, update, options);
+      return res.json({ success: true, matchedCount: r.matchedCount, modifiedCount: r.modifiedCount });
+    }
+
     if (queryType === "add-disp-hide") {
       // $addToSet co.$[x].disp_hide
       const { cid, ver, templateId, dispHideValues, customFilterOutside } = params;
       const filter = { ...buildTemplateIdFilter(templateId), co: { $elemMatch: { cid, ver } } };
       if (customFilterOutside && customFilterOutside.trim()) {
         try {
-          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          const customObj = parseCustomFilterSnippet(customFilterOutside);
           Object.assign(filter, customObj);
         } catch (e) {
           return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
@@ -1906,7 +2905,7 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
       const filter = { ...buildTemplateIdFilter(templateId), co: { $elemMatch: { cid, ver } } };
       if (customFilterOutside && customFilterOutside.trim()) {
         try {
-          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          const customObj = parseCustomFilterSnippet(customFilterOutside);
           Object.assign(filter, customObj);
         } catch (e) {
           return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
@@ -1921,14 +2920,45 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
     }
 
     if (queryType === "add-main-edeps") {
-      // $addToSet root edeps array, one per res value
-      const { coLib, coCid, coVer, templateId, resValues } = params;
+      // $addToSet root edeps array, one per res value; with data: ensure entry, append missing data values
+      const { coLib, coCid, coVer, templateId, resValues, data, checkEdeps } = params;
+      const useEdepsCheck = checkEdeps !== false; // default true when omitted
       const results = [];
+      const dataStr = typeof data === "string" ? data.trim() : "";
+      const dataValues = dataStr ? dataStr.split(",").map(s => s.trim()).filter(Boolean) : [];
+      const buildCoMatch = (res) => {
+        const m = { lib: coLib, cid: coCid, ver: coVer };
+        if (useEdepsCheck) m.edeps = res;
+        return m;
+      };
       for (const res of resValues) {
-        const filter = { ...buildTemplateIdFilter(templateId), co: { $elemMatch: { lib: coLib, cid: coCid, ver: coVer, edeps: res } }, "edeps.res": { $ne: res } };
-        const update = { $addToSet: { edeps: { res } } };
-        const r = await col.updateMany(filter, update);
-        results.push({ res, matchedCount: r.matchedCount, modifiedCount: r.modifiedCount });
+        if (!dataValues.length) {
+          const filter = { ...buildTemplateIdFilter(templateId), co: { $elemMatch: buildCoMatch(res) }, "edeps.res": { $ne: res } };
+          const r = await col.updateMany(filter, { $addToSet: { edeps: { res } } });
+          results.push({ res, matchedCount: r.matchedCount, modifiedCount: r.modifiedCount });
+          continue;
+        }
+        const filter = { ...buildTemplateIdFilter(templateId), co: { $elemMatch: buildCoMatch(res) } };
+        const docs = await col.find(filter).toArray();
+        let modifiedCount = 0;
+        for (const doc of docs) {
+          const edeps = Array.isArray(doc.edeps) ? doc.edeps : [];
+          const entry = edeps.find(e => e && e.res === res);
+          if (!entry) {
+            edeps.push({ res, data: dataStr });
+            const r = await col.updateOne({ _id: doc._id }, { $set: { edeps } });
+            modifiedCount += r.modifiedCount;
+          } else {
+            const existing = String(entry.data || "").split(",").map(s => s.trim()).filter(Boolean);
+            const toAdd = dataValues.filter(v => !existing.includes(v));
+            if (toAdd.length) {
+              entry.data = existing.concat(toAdd).join(",");
+              const r = await col.updateOne({ _id: doc._id }, { $set: { edeps } });
+              modifiedCount += r.modifiedCount;
+            }
+          }
+        }
+        results.push({ res, matchedCount: docs.length, modifiedCount });
       }
       return res.json({ success: true, results });
     }
@@ -2036,7 +3066,7 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
       filter[`ruleSets.${ruleSetName}`] = { $in: ruleKeys };
       if (customFilterOutside && customFilterOutside.trim()) {
         try {
-          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          const customObj = parseCustomFilterSnippet(customFilterOutside);
           Object.assign(filter, customObj);
         } catch (e) {
           return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
@@ -2061,7 +3091,7 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
       };
       if (customFilterOutside && customFilterOutside.trim()) {
         try {
-          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          const customObj = parseCustomFilterSnippet(customFilterOutside);
           Object.assign(filter, customObj);
         } catch (e) {
           return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
@@ -2078,15 +3108,44 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
       const filter = { ...buildTemplateIdFilter(templateId), co: { $elemMatch: { lib, cid, ver } } };
       if (customFilterOutside && customFilterOutside.trim()) {
         try {
-          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          const customObj = parseCustomFilterSnippet(customFilterOutside);
           Object.assign(filter, customObj);
         } catch (e) {
           return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
         }
       }
-      const update = { $addToSet: { linkedTemplates: { $each: linkedTemplates } } };
-      const r = await col.updateMany(filter, update);
-      return res.json({ success: true, matchedCount: r.matchedCount, modifiedCount: r.modifiedCount });
+      linkedTemplates.forEach((lt) => {
+        if (typeof lt.instancemode === "number") {
+          lt.instancemode = new Int32(lt.instancemode);
+        }
+      });
+      const purposes = new Set(linkedTemplates.map((lt) => lt.purpose));
+      const docs = await col.find(filter, { projection: { linkedTemplates: 1 } }).toArray();
+      let matchedCount = 0;
+      let modifiedCount = 0;
+      for (const doc of docs) {
+        matchedCount++;
+        const existing = (doc.linkedTemplates || []).filter((lt) => purposes.has(lt.purpose));
+        const existingPurposes = new Set(existing.map((lt) => lt.purpose));
+        const updateOps = {};
+        const arrayFilters = [];
+        existing.forEach((lt, idx) => {
+          const replacement = linkedTemplates.find((n) => n.purpose === lt.purpose);
+          if (!replacement) return;
+          updateOps.$set = updateOps.$set || {};
+          updateOps.$set[`linkedTemplates.$[elem${idx}]`] = replacement;
+          arrayFilters.push({ [`elem${idx}.purpose`]: lt.purpose });
+        });
+        const toAdd = linkedTemplates.filter((lt) => !existingPurposes.has(lt.purpose));
+        if (toAdd.length) {
+          updateOps.$addToSet = { linkedTemplates: { $each: toAdd } };
+        }
+        if (Object.keys(updateOps).length) {
+          const r = await col.updateOne({ _id: doc._id }, updateOps, { arrayFilters });
+          modifiedCount += r.modifiedCount;
+        }
+      }
+      return res.json({ success: true, matchedCount, modifiedCount });
     }
 
     if (queryType === "remove-linked-templates") {
@@ -2095,7 +3154,7 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
       const filter = { ...buildTemplateIdFilter(templateId), co: { $elemMatch: { lib, cid, ver } } };
       if (customFilterOutside && customFilterOutside.trim()) {
         try {
-          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          const customObj = parseCustomFilterSnippet(customFilterOutside);
           Object.assign(filter, customObj);
         } catch (e) {
           return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
@@ -2108,34 +3167,56 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
 
     if (queryType === "add-component-linked-templates") {
       // $addToSet co.$.init.linkedTemplates with positional operator
-      const { cid, ver, templateId, linkedTemplate, customFilterOutside } = params;
-      const filter = { ...buildTemplateIdFilter(templateId), co: { $elemMatch: { cid, ver, "init.linkedTemplates.templateId": { $ne: linkedTemplate.templateId } } } };
+      const { cid, ver, templateId, linkedTemplate, linkedTemplates, customFilterOutside } = params;
+      // Support both single linkedTemplate and array linkedTemplates
+      let toAdd = linkedTemplates;
+      if (!Array.isArray(toAdd)) {
+        toAdd = linkedTemplate ? [linkedTemplate] : [];
+      }
+      if (!toAdd.length) {
+        return res.status(400).json({ error: "linkedTemplate or linkedTemplates is required" });
+      }
+      const filter = { ...buildTemplateIdFilter(templateId), co: { $elemMatch: { cid, ver } } };
       if (customFilterOutside && customFilterOutside.trim()) {
         try {
-          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          const customObj = parseCustomFilterSnippet(customFilterOutside);
           Object.assign(filter, customObj);
         } catch (e) {
           return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
         }
       }
-      const update = { $addToSet: { "co.$.init.linkedTemplates": linkedTemplate } };
+      toAdd = toAdd.map((lt) => {
+        const copy = { ...lt };
+        if (typeof copy.instancemode === "number") {
+          copy.instancemode = new Int32(copy.instancemode);
+        }
+        return copy;
+      });
+      const update = { $addToSet: { "co.$.init.linkedTemplates": { $each: toAdd } } };
       const r = await col.updateMany(filter, update);
       return res.json({ success: true, matchedCount: r.matchedCount, modifiedCount: r.modifiedCount });
     }
 
     if (queryType === "remove-component-linked-templates") {
-      // $pull co.$.init.linkedTemplates by templateId
-      const { cid, ver, templateId, linkedTemplateId, customFilterOutside } = params;
+      // $pull co.$.init.linkedTemplates by templateId(s)
+      const { cid, ver, templateId, linkedTemplateId, linkedTemplateIds, customFilterOutside } = params;
+      let ids = linkedTemplateIds;
+      if (!Array.isArray(ids) || !ids.length) {
+        ids = linkedTemplateId ? [linkedTemplateId] : [];
+      }
+      if (!ids.length) {
+        return res.status(400).json({ error: "linkedTemplateId or linkedTemplateIds is required" });
+      }
       const filter = { ...buildTemplateIdFilter(templateId), co: { $elemMatch: { cid, ver } } };
       if (customFilterOutside && customFilterOutside.trim()) {
         try {
-          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          const customObj = parseCustomFilterSnippet(customFilterOutside);
           Object.assign(filter, customObj);
         } catch (e) {
           return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
         }
       }
-      const update = { $pull: { "co.$.init.linkedTemplates": { templateId: linkedTemplateId } } };
+      const update = { $pull: { "co.$.init.linkedTemplates": { templateId: { $in: ids } } } };
       const r = await col.updateMany(filter, update);
       return res.json({ success: true, matchedCount: r.matchedCount, modifiedCount: r.modifiedCount });
     }
@@ -2150,17 +3231,17 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
         ? { $elemMatch: components[0] }
         : { $all: components.map(c => ({ $elemMatch: c })) };
       const filter = { ...buildTemplateIdFilter(templateId), co: coFilter, rules: { $ne: null } };
-      
+
       // Merge custom filter if provided
       if (customFilterOutside && customFilterOutside.trim()) {
         try {
-          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          const customObj = parseCustomFilterSnippet(customFilterOutside);
           Object.assign(filter, customObj);
         } catch (e) {
           return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
         }
       }
-      
+
       const setPayload = {};
       Object.entries(rules).forEach(([ruleKey, ruleVal]) => {
         setPayload[`rules.${ruleKey}`] = ruleVal;
@@ -2184,7 +3265,7 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
       };
       if (customFilterOutside && customFilterOutside.trim()) {
         try {
-          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          const customObj = parseCustomFilterSnippet(customFilterOutside);
           Object.assign(filter, customObj);
         } catch (e) {
           return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
@@ -2204,13 +3285,84 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
       };
       if (customFilterOutside && customFilterOutside.trim()) {
         try {
-          const customObj = JSON.parse(`{${customFilterOutside}}`);
+          const customObj = parseCustomFilterSnippet(customFilterOutside);
           Object.assign(filter, customObj);
         } catch (e) {
           return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
         }
       }
       const update = { $set: { "co.$[elem].rtu": new Int32(1) } };
+      const options = { arrayFilters: [{ "elem.lib": lib, "elem.cid": cid, "elem.ver": ver }] };
+      const r = await col.updateMany(filter, update, options);
+      return res.json({ success: true, matchedCount: r.matchedCount, modifiedCount: r.modifiedCount });
+    }
+
+    if (queryType === "remove-chart-map") {
+      const { lib, cid, ver, templateId, chartMapKey, chartMapValue, customFilterOutside } = params;
+      const elemMatchFilter = {
+        lib, cid, ver,
+        [`chart_map.${chartMapKey}`]: chartMapValue,
+      };
+      const filter = {
+        ...buildTemplateIdFilter(templateId),
+        co: { $elemMatch: elemMatchFilter },
+      };
+      if (customFilterOutside && customFilterOutside.trim()) {
+        try {
+          const customObj = parseCustomFilterSnippet(customFilterOutside);
+          Object.assign(filter, customObj);
+        } catch (e) {
+          return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
+        }
+      }
+      const update = { $unset: { [`co.$[elem].chart_map.${chartMapKey}`]: "" } };
+      const options = { arrayFilters: [{ "elem.lib": lib, "elem.cid": cid, "elem.ver": ver, [`elem.chart_map.${chartMapKey}`]: chartMapValue }] };
+      const r = await col.updateMany(filter, update, options);
+      return res.json({ success: true, matchedCount: r.matchedCount, modifiedCount: r.modifiedCount });
+    }
+
+    if (queryType === "add-meta") {
+      const { lib, cid, ver, templateId, metaKey, metaValue, customFilterOutside } = params;
+      const elemMatchFilter = {
+        lib, cid, ver,
+        $or: [
+          { [`_meta.${metaKey}`]: { $exists: false } },
+          { [`_meta.${metaKey}`]: { $ne: metaValue } },
+        ],
+      };
+      const filter = {
+        ...buildTemplateIdFilter(templateId),
+        co: { $elemMatch: elemMatchFilter },
+      };
+      if (customFilterOutside && customFilterOutside.trim()) {
+        try {
+          const customObj = parseCustomFilterSnippet(customFilterOutside);
+          Object.assign(filter, customObj);
+        } catch (e) {
+          return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
+        }
+      }
+      const update = { $set: { [`co.$[elem]._meta.${metaKey}`]: metaValue } };
+      const options = { arrayFilters: [{ "elem.lib": lib, "elem.cid": cid, "elem.ver": ver }] };
+      const r = await col.updateMany(filter, update, options);
+      return res.json({ success: true, matchedCount: r.matchedCount, modifiedCount: r.modifiedCount });
+    }
+
+    if (queryType === "remove-meta") {
+      const { lib, cid, ver, templateId, metaKey, customFilterOutside } = params;
+      const filter = {
+        ...buildTemplateIdFilter(templateId),
+        co: { $elemMatch: { lib, cid, ver } },
+      };
+      if (customFilterOutside && customFilterOutside.trim()) {
+        try {
+          const customObj = parseCustomFilterSnippet(customFilterOutside);
+          Object.assign(filter, customObj);
+        } catch (e) {
+          return res.status(400).json({ error: `Invalid customFilterOutside JSON: ${e.message}` });
+        }
+      }
+      const update = { $unset: { [`co.$[elem].meta.${metaKey}`]: "" } };
       const options = { arrayFilters: [{ "elem.lib": lib, "elem.cid": cid, "elem.ver": ver }] };
       const r = await col.updateMany(filter, update, options);
       return res.json({ success: true, matchedCount: r.matchedCount, modifiedCount: r.modifiedCount });
@@ -2245,6 +3397,552 @@ app.post("/api/proxy/knd-preview", async (req, res) => {
     res.json({ status: response.status, ok: response.ok, url: targetUrl, html });
   } catch (err) {
     res.status(500).json({ error: err.message, url: targetUrl });
+  }
+});
+
+// ─── MySQL helper & routes ───────────────────────────────────────────────────
+function getMySQLConfig(body = {}) {
+  return {
+    host: body.host || process.env.MYSQL_HOST || "localhost",
+    port: Number(body.port || process.env.MYSQL_PORT || 3306),
+    user: body.user || process.env.MYSQL_USER || "root",
+    password: body.password || process.env.MYSQL_PASSWORD || "",
+    database: body.database || process.env.MYSQL_DATABASE || undefined,
+    connectTimeout: 10000,
+  };
+}
+
+async function withMySQL(body, callback, useDatabase = false) {
+  const config = getMySQLConfig(body);
+  delete config.database; // connect without a default DB, then USE explicitly when needed
+  let connection;
+  try {
+    connection = await mysql.createConnection(config);
+    if (useDatabase) {
+      const db = (body.database || "").trim();
+      if (db) {
+        await connection.query("USE ??", [db]);
+      }
+    }
+    return await callback(connection);
+  } finally {
+    if (connection) await connection.end();
+  }
+}
+
+function isReadOnlyQuery(sql) {
+  return /^\s*(SELECT|SHOW|DESCRIBE|DESC|EXPLAIN)\b/i.test(sql || "");
+}
+
+app.post("/api/mysql/test", async (req, res) => {
+  try {
+    await withMySQL(req.body, async (connection) => {
+      await connection.query("SELECT 1");
+    });
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post("/api/mysql/databases", async (req, res) => {
+  try {
+    const rows = await withMySQL(req.body, async (connection) => {
+      const [dbs] = await connection.query("SHOW DATABASES");
+      return dbs.map((r) => r.Database);
+    }, false);
+    res.json({ databases: rows });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/mysql/tables", async (req, res) => {
+  const database = (req.body.database || "").trim();
+  if (!database) return res.status(400).json({ error: "database is required" });
+  try {
+    const rows = await withMySQL(req.body, async (connection) => {
+      const [tables] = await connection.query("SHOW TABLES FROM ??", [database]);
+      return tables.map((r) => Object.values(r)[0]);
+    }, true);
+    res.json({ tables: rows });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/mysql/query", async (req, res) => {
+  const { query, limit } = req.body;
+  if (!query || !query.trim()) return res.status(400).json({ error: "query is required" });
+  if (!isReadOnlyQuery(query)) return res.status(400).json({ error: "Only SELECT/SHOW/DESCRIBE/DESC/EXPLAIN queries are allowed" });
+  try {
+    const result = await withMySQL(req.body, async (connection) => {
+      let sql = query.trim();
+      if (limit && !/\bLIMIT\b/i.test(sql)) {
+        sql = `${sql} LIMIT ${Number(limit)}`;
+      }
+      const [rows, fields] = await connection.query(sql);
+      const columns = Array.isArray(fields)
+        ? fields.map((f) => ({ name: f.name, type: String(f.type) }))
+        : Object.keys(rows[0] || {});
+      return { rows, columns };
+    }, true);
+    res.json({ count: result.rows.length, columns: result.columns, data: result.rows });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── Postman Explorer helper & routes ────────────────────────────────────────
+
+const POSTMAN_WORKSPACE_FILE = path.join(__dirname, "..", "..", "postman-workspace.json");
+
+function readWorkspace() {
+  try {
+    if (fs.existsSync(POSTMAN_WORKSPACE_FILE)) {
+      return JSON.parse(fs.readFileSync(POSTMAN_WORKSPACE_FILE, "utf8"));
+    }
+  } catch (err) {
+    console.error("Failed to read postman workspace:", err.message);
+  }
+  return { workspace: { collections: [] }, lastRequestId: null };
+}
+
+function writeWorkspace(data) {
+  try {
+    fs.writeFileSync(POSTMAN_WORKSPACE_FILE, JSON.stringify(data, null, 2), "utf8");
+  } catch (err) {
+    console.error("Failed to write postman workspace:", err.message);
+    throw err;
+  }
+}
+
+app.post("/api/postman/request", async (req, res) => {
+  const { method = "GET", url: targetUrl, headers = {}, body = null } = req.body;
+  if (!targetUrl || !targetUrl.trim()) {
+    return res.status(400).json({ error: "url is required" });
+  }
+  const start = Date.now();
+  try {
+    const fetchHeaders = {};
+    Object.entries(headers || {}).forEach(([k, v]) => {
+      if (k && v !== undefined && v !== null) fetchHeaders[k] = String(v);
+    });
+
+    const fetchOptions = {
+      method: method.toUpperCase(),
+      headers: fetchHeaders,
+      redirect: "follow",
+    };
+
+    if (["POST", "PUT", "PATCH"].includes(method.toUpperCase()) && body !== null && body !== undefined) {
+      fetchOptions.body = typeof body === "string" ? body : JSON.stringify(body);
+    }
+
+    const response = await fetch(targetUrl, fetchOptions);
+    const contentType = response.headers.get("content-type") || "";
+    const responseTimeMs = Date.now() - start;
+    let responseBody = await response.text();
+    let responseSize = Buffer.byteLength(responseBody);
+
+    if (contentType.includes("application/json") && responseBody.trim()) {
+      try {
+        responseBody = JSON.parse(responseBody);
+      } catch {}
+    }
+
+    const responseHeaders = {};
+    response.headers.forEach((value, key) => {
+      responseHeaders[key] = value;
+    });
+
+    res.json({
+      status: response.status,
+      statusText: response.statusText,
+      headers: responseHeaders,
+      body: responseBody,
+      responseTimeMs,
+      size: responseSize,
+      url: response.url,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/postman/workspace", (_req, res) => {
+  try {
+    res.json(readWorkspace());
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/postman/workspace", (req, res) => {
+  try {
+    writeWorkspace(req.body);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── Data Correction settings (persisted in Mongo: Riyaz_1682.settings) ──────
+
+const DC_SETTINGS_DB = "Riyaz_1682";
+const DC_SETTINGS_COLLECTION = "settings";
+const DC_SETTINGS_ID = "dataCorrection";
+
+const DC_SETTINGS_DEFAULTS = {
+  basePath: "/phx/api",
+  agency: "smhsc",
+  agencies: [
+    { name: "smhsc", orgId: "6014" },
+    { name: "mjhs", orgId: "6003" },
+    { name: "gold", orgId: "6005" },
+    { name: "emg", orgId: "6019" },
+    { name: "vna", orgId: "6011" },
+    { name: "hgs", orgId: "6002" },
+  ],
+  env: "production",
+  envCustom: "",
+  type: "live",
+  authToken: "",
+  cookie: "",
+  loginUrl: "",
+  loginBasic: "",
+};
+
+app.get("/api/data-correction/settings", async (req, res) => {
+  let client;
+  try {
+    const conn = await getConnection(req.query.uri, DC_SETTINGS_DB, DC_SETTINGS_COLLECTION);
+    client = conn.client;
+    const doc = await conn.collection.findOne({ _id: DC_SETTINGS_ID });
+    res.json({ settings: { ...DC_SETTINGS_DEFAULTS, ...(doc?.data || {}) } });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  } finally {
+    if (client) await client.close();
+  }
+});
+
+app.put("/api/data-correction/settings", async (req, res) => {
+  let client;
+  try {
+    const conn = await getConnection(req.body.uri, DC_SETTINGS_DB, DC_SETTINGS_COLLECTION);
+    client = conn.client;
+    const data = { ...req.body };
+    delete data.uri;
+    await conn.collection.updateOne(
+      { _id: DC_SETTINGS_ID },
+      { $set: { data, updatedAt: new Date() } },
+      { upsert: true }
+    );
+    res.json({ success: true, settings: { ...DC_SETTINGS_DEFAULTS, ...data } });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  } finally {
+    if (client) await client.close();
+  }
+});
+
+// ─── Jira Ticket Generator ───────────────────────────────────────────────────
+
+function toAdfParagraph(text) {
+  return {
+    type: "doc",
+    version: 1,
+    content: [
+      {
+        type: "paragraph",
+        content: [{ type: "text", text: text || "" }],
+      },
+    ],
+  };
+}
+
+app.post("/api/jira/create-ticket", async (req, res) => {
+  const {
+    baseUrl,
+    email,
+    apiToken,
+    projectKey,
+    summary,
+    description,
+    issueType = "Task",
+    priority,
+    labels,
+    components,
+    assignee,
+    reporter,
+    parentKey,
+    customFields = {},
+  } = req.body;
+
+  if (!baseUrl || !baseUrl.trim()) {
+    return res.status(400).json({ error: "Jira base URL is required" });
+  }
+  if (!email || !email.trim()) {
+    return res.status(400).json({ error: "Email is required" });
+  }
+  if (!apiToken || !apiToken.trim()) {
+    return res.status(400).json({ error: "API token is required" });
+  }
+  if (!projectKey || !projectKey.trim()) {
+    return res.status(400).json({ error: "Project key is required" });
+  }
+  if (!summary || !summary.trim()) {
+    return res.status(400).json({ error: "Summary is required" });
+  }
+
+  const jiraUrl = baseUrl.trim().replace(/\/$/, "");
+  const auth = Buffer.from(`${email.trim()}:${apiToken.trim()}`).toString("base64");
+
+  const fields = {
+    project: { key: projectKey.trim().toUpperCase() },
+    summary: summary.trim(),
+    description: toAdfParagraph(description || ""),
+    issuetype: { name: issueType.trim() },
+  };
+
+  if (priority && priority.trim()) {
+    fields.priority = { name: priority.trim() };
+  }
+  if (Array.isArray(labels) && labels.length) {
+    fields.labels = labels.map(l => String(l).trim()).filter(Boolean);
+  }
+  if (Array.isArray(components) && components.length) {
+    fields.components = components.map(c => ({ name: String(c).trim() })).filter(c => c.name);
+  }
+  if (assignee && assignee.trim()) {
+    // Jira Cloud uses accountId; allow both accountId and email strings
+    const value = assignee.trim();
+    fields.assignee = value.includes("@") ? { emailAddress: value } : { accountId: value };
+  }
+  if (reporter && reporter.trim()) {
+    const value = reporter.trim();
+    fields.reporter = value.includes("@") ? { emailAddress: value } : { accountId: value };
+  }
+  if (parentKey && parentKey.trim()) {
+    fields.parent = { key: parentKey.trim().toUpperCase() };
+  }
+
+  // Merge custom fields, but protect core fields from accidental overrides
+  const protectedKeys = new Set([
+    "project", "summary", "description", "issuetype", "priority",
+    "labels", "components", "assignee", "reporter", "parent",
+  ]);
+  Object.entries(customFields || {}).forEach(([key, value]) => {
+    if (key && !protectedKeys.has(key)) {
+      fields[key] = value;
+    }
+  });
+
+  try {
+    const response = await fetch(`${jiraUrl}/rest/api/3/issue`, {
+      method: "POST",
+      headers: {
+        "Authorization": `Basic ${auth}`,
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+      },
+      body: JSON.stringify({ fields }),
+    });
+
+    const responseText = await response.text();
+    let responseBody;
+    try {
+      responseBody = responseText ? JSON.parse(responseText) : {};
+    } catch {
+      responseBody = { raw: responseText };
+    }
+
+    if (!response.ok) {
+      return res.status(response.status).json({
+        error: responseBody.errorMessages?.join("; ") ||
+               responseBody.errors ||
+               `Jira request failed (${response.status})`,
+        jiraResponse: responseBody,
+      });
+    }
+
+    res.json({
+      success: true,
+      key: responseBody.key,
+      id: responseBody.id,
+      self: responseBody.self,
+      browseUrl: `${jiraUrl}/browse/${responseBody.key}`,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── POST /api/save-sql ─────────────────────────────────────────────────────
+app.post("/api/save-sql", (req, res) => {
+  try {
+    const { content, filename } = req.body;
+    if (typeof content !== "string" || !content) {
+      return res.status(400).json({ error: "SQL content is required" });
+    }
+    if (typeof filename !== "string" || !filename) {
+      return res.status(400).json({ error: "Filename is required" });
+    }
+
+    const outputDir = path.join(
+      "C:",
+      "Users",
+      "riyaz.khan",
+      "Documents",
+      "phx-deployable-assets",
+      "cdp",
+      "database",
+      "Maria",
+      "DataCorrection",
+      "PlatFormChanges"
+    );
+    if (!fs.existsSync(outputDir)) {
+      fs.mkdirSync(outputDir, { recursive: true });
+    }
+
+    const safeFilename = filename.replace(/[<>:"|?*]/g, "_");
+    const filePath = path.join(outputDir, safeFilename.endsWith(".sql") ? safeFilename : `${safeFilename}.sql`);
+    fs.writeFileSync(filePath, content, "utf8");
+    res.json({ success: true, path: filePath });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PERSONAL SPACE — local MongoDB-backed notes/tasks
+// ═══════════════════════════════════════════════════════════════════════════════
+
+const PERSONAL_SPACE_URI = process.env.PERSONAL_MONGO_URI || "mongodb://localhost:27017";
+const PERSONAL_SPACE_DB = process.env.PERSONAL_MONGO_DB || "mongoop_personal";
+const PERSONAL_SPACE_COLLECTION = "personal_space";
+const PERSONAL_PRIORITIES = ["low", "medium", "high"];
+
+function isValidPersonalDeadline(value) {
+  return value === "" || (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
+    new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value);
+}
+
+async function withPersonalSpace(callback) {
+  const client = new MongoClient(PERSONAL_SPACE_URI);
+  await client.connect();
+  try {
+    const collection = client.db(PERSONAL_SPACE_DB).collection(PERSONAL_SPACE_COLLECTION);
+    return await callback(collection);
+  } finally {
+    await client.close();
+  }
+}
+
+app.get("/api/personal-space", async (_req, res) => {
+  try {
+    const data = await withPersonalSpace(async (col) => {
+      return col.find({}).sort({ createdAt: -1 }).toArray();
+    });
+    res.json({ success: true, count: data.length, data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get("/api/personal-space/:type", async (req, res) => {
+  try {
+    const data = await withPersonalSpace(async (col) => {
+      return col.find({ type: req.params.type }).sort({ createdAt: -1 }).toArray();
+    });
+    res.json({ success: true, count: data.length, data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post("/api/personal-space", async (req, res) => {
+  const { type, title, content, status, tags, priority, deadline, service, deployedAt } = req.body;
+  if (!type || !["todo", "commit", "note", "pending_task", "rough", "service"].includes(type)) {
+    return res.status(400).json({ error: "Valid type is required" });
+  }
+  if (priority !== undefined && !PERSONAL_PRIORITIES.includes(priority)) {
+    return res.status(400).json({ error: "Invalid priority" });
+  }
+  if (deadline !== undefined && !isValidPersonalDeadline(deadline)) {
+    return res.status(400).json({ error: "Invalid deadline" });
+  }
+  if (service !== undefined && (typeof service !== "string" || !service.trim() || service.length > 100)) {
+    return res.status(400).json({ error: "Invalid service" });
+  }
+  if (deployedAt !== undefined && deployedAt !== null && (typeof deployedAt !== "string" || Number.isNaN(Date.parse(deployedAt)))) {
+    return res.status(400).json({ error: "Invalid deployment date" });
+  }
+  try {
+    const doc = {
+      type,
+      title: title || "",
+      content: content || "",
+      status: status || "active",
+      tags: Array.isArray(tags) ? tags : [],
+      ...(priority !== undefined && { priority }),
+      ...(deadline !== undefined && { deadline }),
+      ...(service !== undefined && { service: service.trim() }),
+      ...(deployedAt !== undefined && { deployedAt: deployedAt ? new Date(deployedAt) : null }),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const result = await withPersonalSpace(async (col) => col.insertOne(doc));
+    res.json({ success: true, insertedId: result.insertedId.toString(), item: doc });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.put("/api/personal-space/:id", async (req, res) => {
+  try {
+    const id = new ObjectId(req.params.id);
+    const { type, title, content, status, tags, priority, deadline, service, deployedAt } = req.body;
+    if (priority !== undefined && !PERSONAL_PRIORITIES.includes(priority)) {
+      return res.status(400).json({ error: "Invalid priority" });
+    }
+    if (deadline !== undefined && !isValidPersonalDeadline(deadline)) {
+      return res.status(400).json({ error: "Invalid deadline" });
+    }
+    if (service !== undefined && (typeof service !== "string" || !service.trim() || service.length > 100)) {
+      return res.status(400).json({ error: "Invalid service" });
+    }
+    if (deployedAt !== undefined && deployedAt !== null && (typeof deployedAt !== "string" || Number.isNaN(Date.parse(deployedAt)))) {
+      return res.status(400).json({ error: "Invalid deployment date" });
+    }
+    const update = { updatedAt: new Date() };
+    if (type) update.type = type;
+    if (title !== undefined) update.title = title;
+    if (content !== undefined) update.content = content;
+    if (status !== undefined) update.status = status;
+    if (tags !== undefined) update.tags = Array.isArray(tags) ? tags : [];
+    if (priority !== undefined) update.priority = priority;
+    if (deadline !== undefined) update.deadline = deadline;
+    if (service !== undefined) update.service = service.trim();
+    if (deployedAt !== undefined) update.deployedAt = deployedAt ? new Date(deployedAt) : null;
+    const result = await withPersonalSpace(async (col) =>
+      col.updateOne({ _id: id }, { $set: update })
+    );
+    res.json({ success: true, matchedCount: result.matchedCount, modifiedCount: result.modifiedCount });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.delete("/api/personal-space/:id", async (req, res) => {
+  try {
+    const id = new ObjectId(req.params.id);
+    const result = await withPersonalSpace(async (col) => col.deleteOne({ _id: id }));
+    res.json({ success: true, deletedCount: result.deletedCount });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 

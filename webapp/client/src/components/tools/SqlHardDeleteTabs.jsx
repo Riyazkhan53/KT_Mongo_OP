@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { Copy, Check, Database, Download } from 'lucide-react';
+import { copyToClipboard } from "../../utils/clipboard";
+import { saveSql } from "../../utils/saveSql";
 
 function escapeSQL(val) {
   return String(val == null ? '' : val).replace(/'/g, "''");
@@ -91,15 +93,12 @@ SET SQL_SAFE_UPDATES = 1;`;
 
   function handleCopy() {
     if (!generatedSQL) return;
-    navigator.clipboard.writeText(generatedSQL);
+    copyToClipboard(generatedSQL);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
   function handleDownload() {
     if (!generatedSQL) return;
-    const blob = new Blob([generatedSQL], { type: 'text/sql' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url; a.download = 'hard_delete_sys_forms.sql'; a.click();
-    URL.revokeObjectURL(url);
+    saveSql(generatedSQL);
   }
 
   return (
@@ -226,15 +225,12 @@ SET SQL_SAFE_UPDATES = 1;`;
 
   function handleCopy() {
     if (!generatedSQL) return;
-    navigator.clipboard.writeText(generatedSQL);
+    copyToClipboard(generatedSQL);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
   function handleDownload() {
     if (!generatedSQL) return;
-    const blob = new Blob([generatedSQL], { type: 'text/sql' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url; a.download = 'hard_delete_org_sys_forms.sql'; a.click();
-    URL.revokeObjectURL(url);
+    saveSql(generatedSQL);
   }
 
   return (

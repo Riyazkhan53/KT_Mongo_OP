@@ -5,6 +5,7 @@ import LoadingSpinner from "../components/LoadingSpinner";
 import ErrorBanner from "../components/ErrorBanner";
 import GoogleSheetExport from "../components/GoogleSheetExport";
 import { Search, ChevronDown, ChevronRight, Copy, Download, FileText } from "lucide-react";
+import { copyToClipboard } from "../utils/clipboard";
 
 function syntaxHighlight(json) {
   if (typeof json !== "string") json = JSON.stringify(json, null, 2);
@@ -270,7 +271,7 @@ export default function RulesSearch() {
     results.forEach((doc) => {
       Object.keys(doc.matchedRules).forEach((k) => keys.push(k));
     });
-    navigator.clipboard.writeText(keys.join("\n"));
+    copyToClipboard(keys.join("\n"));
   }
 
   return (

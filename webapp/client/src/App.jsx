@@ -17,6 +17,11 @@ import {
   DatabaseZap,
   ShieldCheck,
   FileCode,
+  Table2,
+  Send,
+  Layers,
+  User,
+  FilePenLine,
 } from "lucide-react";
 import Dashboard from "./pages/Dashboard";
 import FetchTemplates from "./pages/FetchTemplates";
@@ -34,6 +39,11 @@ import TemplateSearch from "./pages/TemplateSearch";
 import MongoExplorer from "./pages/MongoExplorer";
 import RulesSearch from "./pages/RulesSearch";
 import SqlGenerator from "./pages/SqlGenerator";
+import MySQLExplorer from "./pages/MySQLExplorer";
+import PostmanExplorer from "./pages/PostmanExplorer";
+import DataCorrection from "./pages/DataCorrection";
+import KndChartActions from "./pages/KndChartActions";
+import PersonalSpace from "./pages/PersonalSpace";
 
 export const ConnectionContext = createContext();
 
@@ -54,8 +64,13 @@ const NAV_ITEMS = [
   { to: "/mongo-ops", icon: PenLine, label: "Mongo Operations" },
   { to: "/predefined", icon: Bookmark, label: "Predefined Queries" },
   { to: "/component-dev", icon: Paintbrush, label: "Component Dev" },
+  { to: "/knd-chart-actions", icon: Layers, label: "KND & Chart Actions" },
   { to: "/tools", icon: Wrench, label: "Tools" },
   { to: "/sql-generator", icon: FileCode, label: "SQL Generator" },
+  { to: "/mysql", icon: Table2, label: "MySQL Explorer" },
+  { to: "/postman", icon: Send, label: "Postman Explorer" },
+  { to: "/data-correction", icon: FilePenLine, label: "Data Correction" },
+  { to: "/personal-space", icon: User, label: "Personal Space" },
   { to: "/settings", icon: Settings, label: "Connection" },
 ];
 
@@ -128,12 +143,17 @@ export default function App() {
               <Route path="/components" element={<Components />} />
               <Route path="/rules" element={<RulesSearch />} />
               <Route path="/export-files" element={<ExportFiles />} />
+              <Route path="/knd-chart-actions" element={<KndChartActions />} />
               <Route path="/tools" element={<Tools />} />
               <Route path="/sql-generator" element={<SqlGenerator />} />
               <Route path="/explorer" element={<MongoExplorer />} />
               <Route path="/mongo-ops" element={<MongoOperations />} />
               <Route path="/predefined" element={<PredefinedQueries />} />
               <Route path="/component-dev" element={<ComponentDev />} />
+              <Route path="/mysql" element={<MySQLExplorer />} />
+              <Route path="/postman" element={<PostmanExplorer />} />
+              <Route path="/data-correction" element={<DataCorrection />} />
+              <Route path="/personal-space" element={<PersonalSpace />} />
               <Route path="/template/:id" element={<TemplateDetail />} />
               <Route path="/settings" element={<ConnectionSettings />} />
             </Routes>

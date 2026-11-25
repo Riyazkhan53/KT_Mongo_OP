@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { Copy, Check, Database, Download } from 'lucide-react';
+import { copyToClipboard } from "../../utils/clipboard";
+import { saveSql } from "../../utils/saveSql";
 
 function escapeSQL(val) {
   return String(val == null ? '' : val).replace(/'/g, "''");
@@ -7,6 +9,7 @@ function escapeSQL(val) {
 
 const LOB_GROUPS = [
   { id: 'homehealth', label: 'HomeHealth', pattern: 'homehealth%' },
+  { id: 'homehealthpc', label: 'HomeHealth.PC', pattern: 'homehealth.pc%' },
   { id: 'hospice', label: 'Hospice', pattern: 'hospice%' },
   { id: 'palliative', label: 'Palliative', pattern: 'palliative%' },
 ];
@@ -286,15 +289,12 @@ export function AddLobFormsTab({ mode }) {
 
   function handleCopy() {
     if (!generatedSQL) return;
-    navigator.clipboard.writeText(generatedSQL);
+    copyToClipboard(generatedSQL);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
   function handleDownload() {
     if (!generatedSQL) return;
-    const blob = new Blob([generatedSQL], { type: 'text/sql' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url; a.download = isOrg ? 'add_org_lob_forms.sql' : 'add_sys_lob_forms.sql'; a.click();
-    URL.revokeObjectURL(url);
+    saveSql(generatedSQL);
   }
 
   const idCount = sysFormIds.split(',').map(s => s.trim()).filter(Boolean).length;

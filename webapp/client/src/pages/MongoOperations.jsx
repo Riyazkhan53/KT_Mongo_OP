@@ -506,6 +506,13 @@ const QUERY_PRESETS = [
         update: `{\n  "$addToSet": {\n    "co.$[x].cdeps": {\n      "$each": [\n        { "cid": "CareCoordination", "lib": "clskldcmn", "ver": "8.0" },\n        { "cid": "TodayNotes", "lib": "clskldcmn", "ver": "1.0" }\n      ]\n    }\n  }\n}`,
         options: `{ "arrayFilters": [{ "x.cid": { "$exists": true, "$eq": "Notes" } }] }`,
       },
+      {
+        label: "$addToSet cdeps with arrayFilters (clhhmed C0300)",
+        op: "updateMany",
+        filter: `{\n  "co": { "$elemMatch": { "lib": "clhhmed", "cid": "C0300", "ver": "1.0" } }\n}`,
+        update: `{\n  "$addToSet": {\n    "co.$[x].cdeps": {\n      "$each": [\n        { "cid": "C0100", "lib": "clhhmed", "ver": "1.0" }\n      ]\n    }\n  }\n}`,
+        options: `{ "arrayFilters": [{ "x.cid": "C0300", "x.lib": "clhhmed", "x.ver": "1.0" }] }`,
+      },
     ],
   },
   {
@@ -531,6 +538,13 @@ const QUERY_PRESETS = [
         filter: `{\n  "co": { "$elemMatch": { "lib": "clcmn", "cid": "Timesheet", "ver": "5.0" } }\n}`,
         update: `{ "$pull": { "co.$[x].edeps": "branchSettings" } }`,
         options: `{ "arrayFilters": [{ "x.cid": "Timesheet", "x.ver": "5.0" }] }`,
+      },
+      {
+        label: "$pull cdeps with arrayFilters (clhhmed C0300)",
+        op: "updateMany",
+        filter: `{\n  "co": { "$elemMatch": { "lib": "clhhmed", "cid": "C0300", "ver": "1.0" } }\n}`,
+        update: `{\n  "$pull": {\n    "co.$[x].cdeps": { "cid": "C0100", "lib": "clhhmed", "ver": "1.0" }\n  }\n}`,
+        options: `{ "arrayFilters": [{ "x.cid": "C0300", "x.lib": "clhhmed", "x.ver": "1.0" }] }`,
       },
     ],
   },

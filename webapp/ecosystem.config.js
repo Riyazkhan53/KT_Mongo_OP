@@ -1,21 +1,26 @@
+const path = require('path');
+const base = __dirname;
+
 module.exports = {
   apps: [
     {
-      name: "mongoop",
-      script: "server/index.js",
-      cwd: __dirname,
+      name: 'mongoop-server',
+      script: path.join(base, 'server', 'index.js'),
+      cwd: path.join(base, 'server'),
       env: {
-        NODE_ENV: "production",
-        PORT: 4000,
+        PORT: 4000
       },
-      instances: 1,
-      autorestart: true,
-      watch: false,
-      max_memory_restart: "500M",
-      log_date_format: "YYYY-MM-DD HH:mm:ss",
-      error_file: "./logs/error.log",
-      out_file: "./logs/out.log",
-      merge_logs: true,
+      watch: false
     },
-  ],
+    {
+      name: 'mongoop-client',
+      script: path.join(base, 'client', 'node_modules', 'vite', 'bin', 'vite.js'),
+      cwd: path.join(base, 'client'),
+      args: '--host 0.0.0.0 --port 5000',
+      env: {
+        NODE_ENV: 'development'
+      },
+      watch: false
+    }
+  ]
 };

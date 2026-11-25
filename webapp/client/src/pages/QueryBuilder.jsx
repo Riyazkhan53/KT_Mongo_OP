@@ -1,12 +1,13 @@
-import React, { useState } from "react";
+import React, { useState, useRef, useEffect, useMemo } from "react";
 import { useConnection } from "../App";
-import { fetchTemplatesByCategory } from "../api";
+import { fetchTemplatesByCategory, searchTemplatesByName, fetchTemplatesByIds } from "../api";
 import ResultTable from "../components/ResultTable";
 import LoadingSpinner from "../components/LoadingSpinner";
 import ErrorBanner from "../components/ErrorBanner";
 import GoogleSheetExport from "../components/GoogleSheetExport";
 import { Search, Play, Plus, X, Copy, Check, Zap, Terminal } from "lucide-react";
 import { executeDefaultQuery } from "../api";
+import { copyToClipboard } from "../utils/clipboard";
 
 /* ─── Shared: execution result display ──────────────────────────────────────── */
 function ExecResult({ result, error, loading }) {
@@ -35,12 +36,136 @@ function ExecResult({ result, error, loading }) {
 
 /* ─── Shared: format template_id value as string or $in array ───────────────── */
 function formatTemplateId(tid) {
-  if (!tid) return '""';
-  if (String(tid).includes(",")) {
-    const ids = String(tid).split(",").map(s => s.trim()).filter(Boolean);
-    return `{ "$in": [ ${ids.map(id => `"${id}"`).join(", ")} ] }`;
+  const raw = Array.isArray(tid) ? tid : String(tid || "").split(",");
+  const ids = raw.map(s => String(s).trim()).filter(Boolean);
+  if (!ids.length) return '""';
+  if (ids.length === 1) return `"${ids[0]}"`;
+  return `{ "$in": [${ids.map(id => `"${id}"`).join(", ")}] }`;
+}
+
+/* ─── Shared: multi-select Template ID picker (search + chips) ─────────────── */
+function TemplateIdPicker({ value, onChange, placeholder, accent = "orange" }) {
+  const { connection } = useConnection();
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [highlight, setHighlight] = useState(-1);
+  const boxRef = useRef();
+  const debounceRef = useRef();
+
+  const ring = {
+    orange: "focus-within:ring-orange-400 focus-within:border-orange-400",
+    emerald: "focus-within:ring-emerald-400 focus-within:border-emerald-400",
+    red: "focus-within:ring-red-400 focus-within:border-red-400",
+    blue: "focus-within:ring-blue-400 focus-within:border-blue-400",
+    indigo: "focus-within:ring-indigo-400 focus-within:border-indigo-400",
+    rose: "focus-within:ring-rose-400 focus-within:border-rose-400",
+  }[accent] || "focus-within:ring-orange-400 focus-within:border-orange-400";
+
+  useEffect(() => {
+    function onDocClick(e) {
+      if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false);
+    }
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, []);
+
+  async function search(text) {
+    if (!text.trim()) { setResults([]); setOpen(false); return; }
+    setLoading(true);
+    try {
+      const data = await searchTemplatesByName({ ...connection, searchText: text, limit: 10 });
+      setResults((data.data || []).filter(t => !value.includes(String(t.template_id))));
+      setOpen(true);
+      setHighlight(-1);
+    } catch {
+      setResults([]);
+    } finally {
+      setLoading(false);
+    }
   }
-  return `"${tid}"`;
+
+  function handleChange(e) {
+    const v = e.target.value;
+    setQuery(v);
+    clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => search(v), 300);
+  }
+
+  function addId(id) {
+    const clean = String(id).trim();
+    setQuery(""); setResults([]); setOpen(false);
+    if (!clean || value.includes(clean)) return;
+    onChange([...value, clean]);
+  }
+
+  function removeId(id) {
+    onChange(value.filter(v => v !== id));
+  }
+
+  function onKeyDown(e) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (highlight >= 0 && results[highlight]) addId(results[highlight].template_id);
+      else if (query.trim()) addId(query);
+    } else if (e.key === "ArrowDown" && results.length) {
+      e.preventDefault();
+      setHighlight(prev => Math.min(prev + 1, results.length - 1));
+    } else if (e.key === "ArrowUp" && results.length) {
+      e.preventDefault();
+      setHighlight(prev => Math.max(prev - 1, 0));
+    } else if (e.key === "Backspace" && !query && value.length) {
+      onChange(value.slice(0, -1));
+    } else if (e.key === "Escape") {
+      setOpen(false);
+    }
+  }
+
+  return (
+    <div ref={boxRef} className="relative">
+      <div className={`flex flex-wrap items-center gap-1.5 w-full px-2 py-1.5 border border-gray-300 rounded-lg bg-white ${ring}`}>
+        {value.map(id => (
+          <span key={id} className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-mono rounded-full whitespace-nowrap">
+            #{id}
+            <button type="button" onClick={() => removeId(id)} className="text-emerald-400 hover:text-red-500 transition-colors">
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+        ))}
+        <input
+          type="text"
+          value={query}
+          onChange={handleChange}
+          onKeyDown={onKeyDown}
+          onFocus={() => query.trim() && results.length > 0 && setOpen(true)}
+          placeholder={value.length === 0 ? (placeholder || "Search ID or name — Enter to add") : ""}
+          className="flex-1 min-w-[110px] py-0.5 font-mono text-sm outline-none bg-transparent"
+          autoComplete="off"
+        />
+        {loading && <div className="w-3.5 h-3.5 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />}
+      </div>
+      {open && (
+        <div className="absolute z-50 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-xl shadow-lg max-h-[240px] overflow-y-auto">
+          {results.length === 0 && !loading && (
+            <div className="px-3 py-2 text-xs text-gray-400">No matches — press Enter to add "{query}"</div>
+          )}
+          {results.map((t, i) => (
+            <div
+              key={String(t.template_id)}
+              onClick={() => addId(t.template_id)}
+              className={`px-3 py-2 cursor-pointer border-b border-gray-50 last:border-0 ${highlight === i ? "bg-emerald-50" : "hover:bg-gray-50"}`}
+            >
+              <div className="text-xs font-medium text-gray-800 truncate">{t.name}</div>
+              <div className="text-[10px] text-emerald-600 font-mono">
+                #{t.template_id}{t.purpose ? ` • ${t.purpose}` : ""}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /* ─── Tab 1: existing query builder ─────────────────────────────────────────── */
@@ -207,6 +332,8 @@ function DefaultMongoQueriesTab() {
   const [activeQuery, setActiveQuery] = useState("add-edeps");
 
   const QUERY_LIST = [
+    { id: "add-cdeps", label: "Add cdeps to Component" },
+    { id: "remove-cdeps", label: "Remove cdeps from Component" },
     { id: "add-edeps", label: "Add edeps to Component" },
     { id: "add-main-edeps", label: "Add Main edeps" },
     { id: "add-chart-edeps", label: "Add Chart Edeps" },
@@ -223,6 +350,9 @@ function DefaultMongoQueriesTab() {
     { id: "add-rule-set", label: "Add Rule Set" },
     { id: "delete-rule-set", label: "Delete from Rule Set" },
     { id: "add-chart-map", label: "Add Chart Map" },
+    { id: "remove-chart-map", label: "Remove Chart Map" },
+    { id: "add-meta", label: "Add _meta" },
+    { id: "remove-meta", label: "Remove meta" },
     { id: "add-rtu", label: "Add RTU" },
   ];
 
@@ -241,6 +371,8 @@ function DefaultMongoQueriesTab() {
         ))}
       </div>
 
+      {activeQuery === "add-cdeps" && <AddCdepsQuery />}
+      {activeQuery === "remove-cdeps" && <RemoveCdepsQuery />}
       {activeQuery === "add-edeps" && <AddEdepsQuery />}
       {activeQuery === "add-main-edeps" && <AddMainEdepsQuery />}
       {activeQuery === "add-chart-edeps" && <AddChartEdepsQuery />}
@@ -257,6 +389,9 @@ function DefaultMongoQueriesTab() {
       {activeQuery === "add-rule-set" && <AddRuleSetQuery />}
       {activeQuery === "delete-rule-set" && <DeleteRuleSetQuery />}
       {activeQuery === "add-chart-map" && <AddChartMapQuery />}
+      {activeQuery === "remove-chart-map" && <RemoveChartMapQuery />}
+      {activeQuery === "add-meta" && <AddMetaQuery />}
+      {activeQuery === "remove-meta" && <RemoveMetaQuery />}
       {activeQuery === "add-rtu" && <AddRtuQuery />}
     </div>
   );
@@ -267,7 +402,7 @@ function AddEdepsQuery() {
   const [lib, setLib] = useState("clskldcmn");
   const [cid, setCid] = useState("");
   const [ver, setVer] = useState("1.0");
-  const [templateId, setTemplateId] = useState("");
+  const [templateIds, setTemplateIds] = useState([]);
   const [edepsRaw, setEdepsRaw] = useState("");
   const [customFilterInside, setCustomFilterInside] = useState("");
   const [customFilterOutside, setCustomFilterOutside] = useState("");
@@ -290,7 +425,7 @@ function AddEdepsQuery() {
     if (!query) return;
     setExecLoading(true); setExecResult(null); setExecError("");
     try {
-      const r = await executeDefaultQuery({ ...connection, queryType: "add-edeps", params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateId.trim(), edeps } });
+      const r = await executeDefaultQuery({ ...connection, queryType: "add-edeps", params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateIds, edeps } });
       setExecResult(r);
     } catch (e) { setExecError(e.message); }
     finally { setExecLoading(false); }
@@ -299,7 +434,7 @@ function AddEdepsQuery() {
   const query = (lib.trim() && cid.trim() && ver.trim() && edeps.length > 0)
     ? `db.knd_templates.updateMany(
   {
-${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())},\n` : ""}    "co": {
+${templateIds.length ? `    "template_id": ${formatTemplateId(templateIds)},\n` : ""}    "co": {
       $elemMatch: {
         lib: "${lib.trim()}",
         cid: "${cid.trim()}",
@@ -322,7 +457,7 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
 
   function handleCopy() {
     if (!query) return;
-    navigator.clipboard.writeText(query);
+    copyToClipboard(query);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
 
@@ -354,9 +489,7 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
           </div>
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional)</span></label>
-            <input type="text" value={templateId} onChange={e => setTemplateId(e.target.value)}
-              placeholder="e.g. knd_tmpl_123"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+            <TemplateIdPicker value={templateIds} onChange={setTemplateIds} />
           </div>
         </div>
 
@@ -424,39 +557,375 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
   );
 }
 
+function AddCdepsQuery() {
+  const { connection } = useConnection();
+  const [lib, setLib] = useState("clhhmed");
+  const [cid, setCid] = useState("C0300");
+  const [ver, setVer] = useState("1.0");
+  const [templateIds, setTemplateIds] = useState([]);
+  const [cdepsRaw, setCdepsRaw] = useState('[\n  { "cid": "C0100", "lib": "clhhmed", "ver": "1.0" }\n]');
+  const [customFilterOutside, setCustomFilterOutside] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [execResult, setExecResult] = useState(null);
+  const [execError, setExecError] = useState("");
+  const [execLoading, setExecLoading] = useState(false);
+
+  let cdeps = [];
+  let cdepsError = "";
+  try {
+    const parsed = JSON.parse(cdepsRaw || "[]");
+    cdeps = Array.isArray(parsed) ? parsed : [parsed];
+  } catch (e) {
+    cdepsError = e.message;
+  }
+
+  async function handleExecute() {
+    if (!query) return;
+    setExecLoading(true); setExecResult(null); setExecError("");
+    try {
+      const r = await executeDefaultQuery({ ...connection, queryType: "add-cdeps", params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateIds, cdeps, customFilterOutside: customFilterOutside.trim() } });
+      setExecResult(r);
+    } catch (e) { setExecError(e.message); }
+    finally { setExecLoading(false); }
+  }
+
+  const cdepsEachStr = cdeps.length === 0
+    ? "[]"
+    : "[\n    " + cdeps.map(c => `{ "cid": ${JSON.stringify(c.cid)}, "lib": ${JSON.stringify(c.lib)}, "ver": ${JSON.stringify(c.ver)} }`).join(",\n    ") + "\n  ]";
+
+  const query = (lib.trim() && cid.trim() && ver.trim() && cdeps.length > 0 && !cdepsError)
+    ? `db.knd_templates.updateMany(
+  {
+${templateIds.length ? `    "template_id": ${formatTemplateId(templateIds)},\n` : ""}    "co": {
+      $elemMatch: {
+        lib: "${lib.trim()}",
+        cid: "${cid.trim()}",
+        ver: "${ver.trim()}"
+      }
+    }${customFilterOutside.trim() ? `,\n    ${customFilterOutside.trim()}` : ""}
+  },
+  {
+    $addToSet: {
+      "co.$[x].cdeps": { $each: ${cdepsEachStr} }
+    }
+  },
+  {
+    arrayFilters: [
+      { "x.cid": "${cid.trim()}", "x.lib": "${lib.trim()}", "x.ver": "${ver.trim()}" }
+    ]
+  }
+);`
+    : "";
+
+  function handleCopy() {
+    if (!query) return;
+    copyToClipboard(query);
+    setCopied(true); setTimeout(() => setCopied(false), 2000);
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+        <h3 className="text-sm font-semibold text-gray-800 mb-4 flex items-center gap-2">
+          <Zap className="w-4 h-4 text-orange-500" /> Add cdeps to Component (co.$[x].cdeps)
+        </h3>
+        <p className="text-xs text-gray-500 mb-4">
+          Adds <code className="bg-gray-100 px-1 rounded font-mono">{ cid, lib, ver }</code> dependency objects to the component's <code className="bg-gray-100 px-1 rounded font-mono">cdeps</code> array using <code className="bg-gray-100 px-1 rounded font-mono">$addToSet</code> + <code className="bg-gray-100 px-1 rounded font-mono">arrayFilters</code>.
+        </p>
+
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">lib</label>
+            <input type="text" value={lib} onChange={e => setLib(e.target.value)}
+              placeholder="e.g. clhhmed"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">cid</label>
+            <input type="text" value={cid} onChange={e => setCid(e.target.value)}
+              placeholder="e.g. C0300"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">ver</label>
+            <input type="text" value={ver} onChange={e => setVer(e.target.value)}
+              placeholder="e.g. 1.0"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional)</span></label>
+            <TemplateIdPicker value={templateIds} onChange={setTemplateIds} />
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-gray-600 mb-1">
+            cdeps (JSON array of { cid, lib, ver } objects)
+          </label>
+          <textarea value={cdepsRaw} onChange={e => setCdepsRaw(e.target.value)}
+            placeholder='[\n  { "cid": "C0100", "lib": "clhhmed", "ver": "1.0" }\n]'
+            rows={5}
+            className={`w-full px-3 py-2 border rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none resize-y ${cdepsError ? "border-red-300 bg-red-50" : "border-gray-300"}`} />
+          {cdepsError && <p className="text-xs text-red-600 mt-1">Invalid JSON: {cdepsError}</p>}
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-gray-600 mb-1">Custom Filter (Outside co) <span className="font-normal text-gray-400">(optional)</span></label>
+          <input type="text" value={customFilterOutside} onChange={e => setCustomFilterOutside(e.target.value)}
+            placeholder='e.g. category: 1, status: "active"'
+            className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+          <p className="text-[10px] text-gray-400 mt-1">Root-level conditions (e.g., template category, status)</p>
+        </div>
+      </div>
+
+      {query && (
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-semibold text-gray-800">Generated Query</h3>
+            <div className="flex gap-2">
+              <button onClick={handleCopy}
+                className="flex items-center gap-1 px-3 py-1.5 text-xs bg-emerald-50 text-emerald-700 rounded-lg border border-emerald-200 hover:bg-emerald-100 transition-colors">
+                {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                {copied ? "Copied!" : "Copy"}
+              </button>
+              <button onClick={handleExecute} disabled={execLoading}
+                className="flex items-center gap-1 px-3 py-1.5 text-xs bg-violet-600 text-white rounded-lg border border-violet-600 hover:bg-violet-700 disabled:opacity-50 transition-colors">
+                <Terminal className="w-3 h-3" /> {execLoading ? "Running..." : "Execute"}
+              </button>
+            </div>
+          </div>
+          <div className="rounded-lg overflow-hidden border border-gray-200">
+            <pre className="p-4 bg-gray-900 text-emerald-300 text-xs overflow-auto max-h-[500px] whitespace-pre-wrap font-mono">
+              {query}
+            </pre>
+          </div>
+          <div className="mt-3"><ExecResult result={execResult} error={execError} loading={execLoading} /></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RemoveCdepsQuery() {
+  const { connection } = useConnection();
+  const [lib, setLib] = useState("clhhmed");
+  const [cid, setCid] = useState("C0300");
+  const [ver, setVer] = useState("1.0");
+  const [templateIds, setTemplateIds] = useState([]);
+  const [cdepsRaw, setCdepsRaw] = useState('[\n  { "cid": "C0100", "lib": "clhhmed", "ver": "1.0" }\n]');
+  const [customFilterOutside, setCustomFilterOutside] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [execResult, setExecResult] = useState(null);
+  const [execError, setExecError] = useState("");
+  const [execLoading, setExecLoading] = useState(false);
+
+  let cdeps = [];
+  let cdepsError = "";
+  try {
+    const parsed = JSON.parse(cdepsRaw || "[]");
+    cdeps = Array.isArray(parsed) ? parsed : [parsed];
+  } catch (e) {
+    cdepsError = e.message;
+  }
+
+  async function handleExecute() {
+    if (!query) return;
+    setExecLoading(true); setExecResult(null); setExecError("");
+    try {
+      const r = await executeDefaultQuery({ ...connection, queryType: "remove-cdeps", params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateIds, cdeps, customFilterOutside: customFilterOutside.trim() } });
+      setExecResult(r);
+    } catch (e) { setExecError(e.message); }
+    finally { setExecLoading(false); }
+  }
+
+  const cdepsInStr = cdeps.length === 0
+    ? "[]"
+    : "[\n    " + cdeps.map(c => `{ "cid": ${JSON.stringify(c.cid)}, "lib": ${JSON.stringify(c.lib)}, "ver": ${JSON.stringify(c.ver)} }`).join(",\n    ") + "\n  ]";
+
+  const query = (lib.trim() && cid.trim() && ver.trim() && cdeps.length > 0 && !cdepsError)
+    ? `db.knd_templates.updateMany(
+  {
+${templateIds.length ? `    "template_id": ${formatTemplateId(templateIds)},\n` : ""}    "co": {
+      $elemMatch: {
+        lib: "${lib.trim()}",
+        cid: "${cid.trim()}",
+        ver: "${ver.trim()}"
+      }
+    }${customFilterOutside.trim() ? `,\n    ${customFilterOutside.trim()}` : ""}
+  },
+  {
+    $pull: {
+      "co.$[x].cdeps": { $in: ${cdepsInStr} }
+    }
+  },
+  {
+    arrayFilters: [
+      { "x.cid": "${cid.trim()}", "x.lib": "${lib.trim()}", "x.ver": "${ver.trim()}" }
+    ]
+  }
+);`
+    : "";
+
+  function handleCopy() {
+    if (!query) return;
+    copyToClipboard(query);
+    setCopied(true); setTimeout(() => setCopied(false), 2000);
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+        <h3 className="text-sm font-semibold text-gray-800 mb-4 flex items-center gap-2">
+          <Zap className="w-4 h-4 text-red-500" /> Remove cdeps from Component (co.$[x].cdeps)
+        </h3>
+        <p className="text-xs text-gray-500 mb-4">
+          Removes <code className="bg-gray-100 px-1 rounded font-mono">{ cid, lib, ver }</code> dependency objects from the component's <code className="bg-gray-100 px-1 rounded font-mono">cdeps</code> array using <code className="bg-gray-100 px-1 rounded font-mono">$pull</code> + <code className="bg-gray-100 px-1 rounded font-mono">arrayFilters</code>.
+        </p>
+
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">lib</label>
+            <input type="text" value={lib} onChange={e => setLib(e.target.value)}
+              placeholder="e.g. clhhmed"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-red-400 focus:border-red-400 outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">cid</label>
+            <input type="text" value={cid} onChange={e => setCid(e.target.value)}
+              placeholder="e.g. C0300"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-red-400 focus:border-red-400 outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">ver</label>
+            <input type="text" value={ver} onChange={e => setVer(e.target.value)}
+              placeholder="e.g. 1.0"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-red-400 focus:border-red-400 outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional)</span></label>
+            <TemplateIdPicker value={templateIds} onChange={setTemplateIds} accent="red" />
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-gray-600 mb-1">
+            cdeps to remove (JSON array of { cid, lib, ver } objects)
+          </label>
+          <textarea value={cdepsRaw} onChange={e => setCdepsRaw(e.target.value)}
+            placeholder='[\n  { "cid": "C0100", "lib": "clhhmed", "ver": "1.0" }\n]'
+            rows={5}
+            className={`w-full px-3 py-2 border rounded-lg font-mono text-sm focus:ring-2 focus:ring-red-400 focus:border-red-400 outline-none resize-y ${cdepsError ? "border-red-300 bg-red-50" : "border-gray-300"}`} />
+          {cdepsError && <p className="text-xs text-red-600 mt-1">Invalid JSON: {cdepsError}</p>}
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-gray-600 mb-1">Custom Filter (Outside co) <span className="font-normal text-gray-400">(optional)</span></label>
+          <input type="text" value={customFilterOutside} onChange={e => setCustomFilterOutside(e.target.value)}
+            placeholder='e.g. category: 1, status: "active"'
+            className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-red-400 focus:border-red-400 outline-none" />
+          <p className="text-[10px] text-gray-400 mt-1">Root-level conditions (e.g., template category, status)</p>
+        </div>
+      </div>
+
+      {query && (
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-semibold text-gray-800">Generated Query</h3>
+            <div className="flex gap-2">
+              <button onClick={handleCopy}
+                className="flex items-center gap-1 px-3 py-1.5 text-xs bg-emerald-50 text-emerald-700 rounded-lg border border-emerald-200 hover:bg-emerald-100 transition-colors">
+                {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                {copied ? "Copied!" : "Copy"}
+              </button>
+              <button onClick={handleExecute} disabled={execLoading}
+                className="flex items-center gap-1 px-3 py-1.5 text-xs bg-violet-600 text-white rounded-lg border border-violet-600 hover:bg-violet-700 disabled:opacity-50 transition-colors">
+                <Terminal className="w-3 h-3" /> {execLoading ? "Running..." : "Execute"}
+              </button>
+            </div>
+          </div>
+          <div className="rounded-lg overflow-hidden border border-gray-200">
+            <pre className="p-4 bg-gray-900 text-emerald-300 text-xs overflow-auto max-h-[500px] whitespace-pre-wrap font-mono">
+              {query}
+            </pre>
+          </div>
+          <div className="mt-3"><ExecResult result={execResult} error={execError} loading={execLoading} /></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AddMainEdepsQuery() {
   const { connection } = useConnection();
   const [coLib, setCoLib] = useState("clcmn");
   const [coCid, setCoCid] = useState("");
   const [coVer, setCoVer] = useState("5.0");
-  const [templateId, setTemplateId] = useState("");
+  const [templateIds, setTemplateIds] = useState([]);
   const [edepResRaw, setEdepResRaw] = useState("");
+  const [checkEdeps, setCheckEdeps] = useState(true);
+  const [includeData, setIncludeData] = useState(false);
+  const [dataRaw, setDataRaw] = useState("");
   const [copied, setCopied] = useState(false);
   const [execResult, setExecResult] = useState(null);
   const [execError, setExecError] = useState("");
   const [execLoading, setExecLoading] = useState(false);
 
   const resValues = edepResRaw.split(/[\s,]+/).filter(Boolean);
+  const dataValues = dataRaw.split(/[\s,]+/).filter(Boolean);
+  const dataStr = dataValues.join(",");
 
   async function handleExecute() {
     if (!query) return;
     setExecLoading(true); setExecResult(null); setExecError("");
     try {
-      const r = await executeDefaultQuery({ ...connection, queryType: "add-main-edeps", params: { coLib: coLib.trim(), coCid: coCid.trim(), coVer: coVer.trim(), templateId: templateId.trim(), resValues } });
+      const r = await executeDefaultQuery({ ...connection, queryType: "add-main-edeps", params: { coLib: coLib.trim(), coCid: coCid.trim(), coVer: coVer.trim(), templateId: templateIds, resValues, data: includeData ? dataStr : "", checkEdeps } });
       setExecResult(r);
     } catch (e) { setExecError(e.message); }
     finally { setExecLoading(false); }
   }
 
-  const query = (coLib.trim() && coCid.trim() && coVer.trim() && resValues.length > 0)
-    ? resValues.map(res => `db.knd_templates.updateMany(
-  {
-${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())},\n` : ""}    "co": {
+  const dataMissing = includeData && !dataStr;
+  const hasBase = coLib.trim() && coCid.trim() && coVer.trim() && resValues.length > 0 && !dataMissing;
+
+  const coMatchLines = (res) => {
+    const lines = [
+      `        "lib": "${coLib.trim()}",`,
+      `        "cid": "${coCid.trim()}",`,
+      `        "ver": "${coVer.trim()}"`
+    ];
+    if (checkEdeps) lines.push(`        "edeps": "${res}"`);
+    return lines.join("\n");
+  };
+
+  const query = hasBase
+    ? includeData
+      ? resValues.map(res => `db.knd_templates.find({
+${templateIds.length ? `    "template_id": ${formatTemplateId(templateIds)},\n` : ""}    "co": {
       "$elemMatch": {
-        "lib": "${coLib.trim()}",
-        "cid": "${coCid.trim()}",
-        "ver": "${coVer.trim()}",
-        "edeps": "${res}"
+${coMatchLines(res)}
+      }
+    }
+}).forEach(function (template) {
+    template.edeps = template.edeps || [];
+    let found = false;
+    template.edeps.forEach(function (edep) {
+        if (edep.res === "${res}") {
+            found = true;
+            const existing = (edep.data || "").split(",").map(v => v.trim()).filter(Boolean);
+${dataValues.map(v => `            if (!existing.includes("${v}")) existing.push("${v}");`).join("\n")}
+            edep.data = existing.join(",");
+        }
+    });
+    if (!found) {
+        template.edeps.push({ res: "${res}", data: "${dataStr}" });
+    }
+    db.knd_templates.updateOne({ _id: template._id }, { $set: { edeps: template.edeps } });
+});`).join("\n\n")
+      : resValues.map(res => `db.knd_templates.updateMany(
+  {
+${templateIds.length ? `    "template_id": ${formatTemplateId(templateIds)},\n` : ""}    "co": {
+      "$elemMatch": {
+${coMatchLines(res)}
       }
     },
     "edeps.res": { "$ne": "${res}" }
@@ -471,7 +940,7 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
 
   function handleCopy() {
     if (!query) return;
-    navigator.clipboard.writeText(query);
+    copyToClipboard(query);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
 
@@ -482,7 +951,8 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
           <Zap className="w-4 h-4 text-orange-500" /> Add Main edeps (root-level edeps array)
         </h3>
         <p className="text-xs text-gray-500 mb-4">
-          Finds templates where a component matches <code className="bg-gray-100 px-1 rounded font-mono">lib/cid/ver/edeps</code> and the root <code className="bg-gray-100 px-1 rounded font-mono">edeps</code> array does not yet contain that <code className="bg-gray-100 px-1 rounded font-mono">res</code>, then adds it via <code className="bg-gray-100 px-1 rounded font-mono">$addToSet</code>.
+          Finds templates where a component matches <code className="bg-gray-100 px-1 rounded font-mono">lib/cid/ver/edeps</code> and adds the <code className="bg-gray-100 px-1 rounded font-mono">res</code> to the root <code className="bg-gray-100 px-1 rounded font-mono">edeps</code> array.
+          When <strong>Include data</strong> is enabled, existing entries are not skipped — missing data values are appended to the entry's data string.
         </p>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
@@ -506,9 +976,7 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
           </div>
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional)</span></label>
-            <input type="text" value={templateId} onChange={e => setTemplateId(e.target.value)}
-              placeholder="e.g. knd_tmpl_123"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+            <TemplateIdPicker value={templateIds} onChange={setTemplateIds} />
           </div>
         </div>
 
@@ -517,7 +985,7 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
             edeps.res value(s) <span className="font-normal text-gray-400">({resValues.length} {resValues.length === 1 ? "value" : "values"}) — generates one query per value</span>
           </label>
           <textarea value={edepResRaw} onChange={e => setEdepResRaw(e.target.value)}
-            placeholder="serviceDetails, anotherResource&#10;thirdResource"
+            placeholder="knd#hhmc.pediadult.evaluation&#10;anotherResource"
             rows={3}
             className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none resize-y" />
           {resValues.length > 0 && (
@@ -527,6 +995,44 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
                   {v}
                 </span>
               ))}
+            </div>
+          )}
+        </div>
+
+        <div className="mt-4 pt-4 border-t border-gray-100">
+          <div className="flex flex-wrap items-center gap-6">
+            <label className="flex items-center gap-2 cursor-pointer w-fit">
+              <input type="checkbox" checked={checkEdeps} onChange={e => setCheckEdeps(e.target.checked)}
+                className="w-4 h-4 rounded border-gray-300 text-orange-600 focus:ring-orange-500" />
+              <span className="text-xs font-semibold text-gray-700">Check edeps available <span className="font-normal text-gray-400">(match component <code className="bg-gray-100 px-1 rounded font-mono">edeps</code> = res)</span></span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer w-fit">
+              <input type="checkbox" checked={includeData} onChange={e => setIncludeData(e.target.checked)}
+                className="w-4 h-4 rounded border-gray-300 text-orange-600 focus:ring-orange-500" />
+              <span className="text-xs font-semibold text-gray-700">Include data field in edeps entry</span>
+            </label>
+          </div>
+          {includeData && (
+            <div className="mt-3">
+              <label className="block text-xs font-semibold text-gray-600 mb-1">
+                data value(s) <span className="font-normal text-gray-400">({dataValues.length}) — comma or newline separated, joined with "," into the data string</span>
+              </label>
+              <textarea value={dataRaw} onChange={e => setDataRaw(e.target.value)}
+                placeholder="clskldcmn_GaitAnalysisCurrent_1_0, clskldcmn_Other_2_0"
+                rows={2}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none resize-y" />
+              {dataValues.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {dataValues.map(v => (
+                    <span key={v} className="px-2 py-0.5 bg-orange-50 border border-orange-200 text-orange-700 text-[11px] font-mono rounded-full">
+                      {v}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {dataMissing && (
+                <p className="mt-1.5 text-xs text-red-500">Enter at least one data value, or uncheck &quot;Include data&quot;.</p>
+              )}
             </div>
           )}
         </div>
@@ -567,7 +1073,7 @@ function AddChartEdepsQuery() {
   const [lib, setLib] = useState("clskldcmn");
   const [cid, setCid] = useState("");
   const [ver, setVer] = useState("2.0");
-  const [templateId, setTemplateId] = useState("");
+  const [templateIds, setTemplateIds] = useState([]);
   const [resKey, setResKey] = useState("chart");
   const [dataValuesRaw, setDataValuesRaw] = useState("");
   const [copied, setCopied] = useState(false);
@@ -581,7 +1087,7 @@ function AddChartEdepsQuery() {
     if (!query) return;
     setExecLoading(true); setExecResult(null); setExecError("");
     try {
-      const r = await executeDefaultQuery({ ...connection, queryType: "add-chart-edeps", params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateId.trim(), resKey: resKey.trim(), dataValues } });
+      const r = await executeDefaultQuery({ ...connection, queryType: "add-chart-edeps", params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateIds, resKey: resKey.trim(), dataValues } });
       setExecResult(r);
     } catch (e) { setExecError(e.message); }
     finally { setExecLoading(false); }
@@ -589,7 +1095,7 @@ function AddChartEdepsQuery() {
 
   const query = (lib.trim() && cid.trim() && ver.trim() && resKey.trim() && dataValues.length > 0)
     ? `db.knd_templates.find({
-    "co": { $elemMatch: { lib: "${lib.trim()}", cid: "${cid.trim()}", ver: "${ver.trim()}" } }${templateId.trim() ? `,\n    "template_id": ${formatTemplateId(templateId.trim())}` : ""}
+    "co": { $elemMatch: { lib: "${lib.trim()}", cid: "${cid.trim()}", ver: "${ver.trim()}" } }${templateIds.length ? `,\n    "template_id": ${formatTemplateId(templateIds)}` : ""}
 }).forEach(function (template) {
     template.co.forEach(function (component) {
         if (component.cid === '${cid.trim()}') {
@@ -608,7 +1114,7 @@ function AddChartEdepsQuery() {
 
   function handleCopy() {
     if (!query) return;
-    navigator.clipboard.writeText(query);
+    copyToClipboard(query);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
 
@@ -643,9 +1149,7 @@ function AddChartEdepsQuery() {
           </div>
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional)</span></label>
-            <input type="text" value={templateId} onChange={e => setTemplateId(e.target.value)}
-              placeholder="e.g. knd_tmpl_123"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+            <TemplateIdPicker value={templateIds} onChange={setTemplateIds} />
           </div>
         </div>
 
@@ -710,7 +1214,7 @@ function RemoveMainEdepsQuery() {
   const [coLib, setCoLib] = useState("clcmn");
   const [coCid, setCoCid] = useState("");
   const [coVer, setCoVer] = useState("5.0");
-  const [templateId, setTemplateId] = useState("");
+  const [templateIds, setTemplateIds] = useState([]);
   const [edepResRaw, setEdepResRaw] = useState("");
   const [copied, setCopied] = useState(false);
   const [execResult, setExecResult] = useState(null);
@@ -723,7 +1227,7 @@ function RemoveMainEdepsQuery() {
     if (!query) return;
     setExecLoading(true); setExecResult(null); setExecError("");
     try {
-      const r = await executeDefaultQuery({ ...connection, queryType: "remove-main-edeps", params: { coLib: coLib.trim(), coCid: coCid.trim(), coVer: coVer.trim(), templateId: templateId.trim(), resValues } });
+      const r = await executeDefaultQuery({ ...connection, queryType: "remove-main-edeps", params: { coLib: coLib.trim(), coCid: coCid.trim(), coVer: coVer.trim(), templateId: templateIds, resValues } });
       setExecResult(r);
     } catch (e) { setExecError(e.message); }
     finally { setExecLoading(false); }
@@ -732,7 +1236,7 @@ function RemoveMainEdepsQuery() {
   const query = (coLib.trim() && coCid.trim() && coVer.trim() && resValues.length > 0)
     ? resValues.map(res => `db.knd_templates.updateMany(
   {
-${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())},\n` : ""}    "co": {
+${templateIds.length ? `    "template_id": ${formatTemplateId(templateIds)},\n` : ""}    "co": {
       $elemMatch: {
         lib: "${coLib.trim()}",
         cid: "${coCid.trim()}",
@@ -751,7 +1255,7 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
 
   function handleCopy() {
     if (!query) return;
-    navigator.clipboard.writeText(query);
+    copyToClipboard(query);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
 
@@ -786,9 +1290,7 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
           </div>
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional)</span></label>
-            <input type="text" value={templateId} onChange={e => setTemplateId(e.target.value)}
-              placeholder="e.g. knd_tmpl_123"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-red-400 focus:border-red-400 outline-none" />
+            <TemplateIdPicker value={templateIds} onChange={setTemplateIds} accent="red" />
           </div>
         </div>
 
@@ -847,7 +1349,7 @@ function RemoveComponentEdepsQuery() {
   const [lib, setLib] = useState("clcmn");
   const [cid, setCid] = useState("");
   const [ver, setVer] = useState("5.0");
-  const [templateId, setTemplateId] = useState("");
+  const [templateIds, setTemplateIds] = useState([]);
   const [edepsRaw, setEdepsRaw] = useState("");
   const [copied, setCopied] = useState(false);
   const [execResult, setExecResult] = useState(null);
@@ -860,7 +1362,7 @@ function RemoveComponentEdepsQuery() {
     if (!query) return;
     setExecLoading(true); setExecResult(null); setExecError("");
     try {
-      const r = await executeDefaultQuery({ ...connection, queryType: "remove-component-edeps", params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateId.trim(), edeps } });
+      const r = await executeDefaultQuery({ ...connection, queryType: "remove-component-edeps", params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateIds, edeps } });
       setExecResult(r);
     } catch (e) { setExecError(e.message); }
     finally { setExecLoading(false); }
@@ -869,7 +1371,7 @@ function RemoveComponentEdepsQuery() {
   const query = (lib.trim() && cid.trim() && ver.trim() && edeps.length > 0)
     ? edeps.map(dep => `db.knd_templates.updateMany(
   {
-${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())},\n` : ""}    "co": {
+${templateIds.length ? `    "template_id": ${formatTemplateId(templateIds)},\n` : ""}    "co": {
       $elemMatch: {
         lib: "${lib.trim()}",
         cid: "${cid.trim()}",
@@ -892,7 +1394,7 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
 
   function handleCopy() {
     if (!query) return;
-    navigator.clipboard.writeText(query);
+    copyToClipboard(query);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
 
@@ -927,9 +1429,7 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
           </div>
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional)</span></label>
-            <input type="text" value={templateId} onChange={e => setTemplateId(e.target.value)}
-              placeholder="e.g. knd_tmpl_123"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-red-400 focus:border-red-400 outline-none" />
+            <TemplateIdPicker value={templateIds} onChange={setTemplateIds} accent="red" />
           </div>
         </div>
 
@@ -987,7 +1487,7 @@ function AddDispHideQuery() {
   const { connection } = useConnection();
   const [cid, setCid] = useState("");
   const [ver, setVer] = useState("1.0");
-  const [templateId, setTemplateId] = useState("");
+  const [templateIds, setTemplateIds] = useState([]);
   const [dispHideRaw, setDispHideRaw] = useState("non_billable");
   const [customFilterInside, setCustomFilterInside] = useState("");
   const [customFilterOutside, setCustomFilterOutside] = useState("");
@@ -1006,7 +1506,7 @@ function AddDispHideQuery() {
     if (!query) return;
     setExecLoading(true); setExecResult(null); setExecError("");
     try {
-      const r = await executeDefaultQuery({ ...connection, queryType: "add-disp-hide", params: { cid: cid.trim(), ver: ver.trim(), templateId: templateId.trim(), dispHideValues } });
+      const r = await executeDefaultQuery({ ...connection, queryType: "add-disp-hide", params: { cid: cid.trim(), ver: ver.trim(), templateId: templateIds, dispHideValues } });
       setExecResult(r);
     } catch (e) { setExecError(e.message); }
     finally { setExecLoading(false); }
@@ -1015,7 +1515,7 @@ function AddDispHideQuery() {
   const query = (cid.trim() && ver.trim() && dispHideValues.length > 0)
     ? `db.knd_templates.updateMany(
   {
-${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())},\n` : ""}    "co": {
+${templateIds.length ? `    "template_id": ${formatTemplateId(templateIds)},\n` : ""}    "co": {
       $elemMatch: {
         cid: "${cid.trim()}",
         ver: "${ver.trim()}"${customFilterInside.trim() ? `,\n        ${customFilterInside.trim()}` : ""}
@@ -1037,7 +1537,7 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
 
   function handleCopy() {
     if (!query) return;
-    navigator.clipboard.writeText(query);
+    copyToClipboard(query);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
 
@@ -1063,9 +1563,7 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
           </div>
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional)</span></label>
-            <input type="text" value={templateId} onChange={e => setTemplateId(e.target.value)}
-              placeholder="e.g. knd_tmpl_123"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-emerald-400 focus:border-emerald-400 outline-none" />
+            <TemplateIdPicker value={templateIds} onChange={setTemplateIds} accent="emerald" />
           </div>
         </div>
         <div>
@@ -1125,7 +1623,7 @@ function AddInitQuery() {
   const { connection } = useConnection();
   const [cid, setCid] = useState("");
   const [ver, setVer] = useState("1.0");
-  const [templateId, setTemplateId] = useState("");
+  const [templateIds, setTemplateIds] = useState([]);
   const [initFieldRaw, setInitFieldRaw] = useState("hideAutoFill");
   const [initValueRaw, setInitValueRaw] = useState("true");
   const [customFilterInside, setCustomFilterInside] = useState("");
@@ -1139,7 +1637,7 @@ function AddInitQuery() {
     if (!query) return;
     setExecLoading(true); setExecResult(null); setExecError("");
     try {
-      const r = await executeDefaultQuery({ ...connection, queryType: "add-init", params: { cid: cid.trim(), ver: ver.trim(), templateId: templateId.trim(), initField: initFieldRaw.trim(), initValue: initValueRaw.trim() } });
+      const r = await executeDefaultQuery({ ...connection, queryType: "add-init", params: { cid: cid.trim(), ver: ver.trim(), templateId: templateIds, initField: initFieldRaw.trim(), initValue: initValueRaw.trim() } });
       setExecResult(r);
     } catch (e) { setExecError(e.message); }
     finally { setExecLoading(false); }
@@ -1155,7 +1653,7 @@ function AddInitQuery() {
   const query = (cid.trim() && ver.trim() && initFieldRaw.trim() && initValueRaw.trim())
     ? `db.knd_templates.updateMany(
   {
-${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())},\n` : ""}    "co": {
+${templateIds.length ? `    "template_id": ${formatTemplateId(templateIds)},\n` : ""}    "co": {
       $elemMatch: {
         cid: "${cid.trim()}",
         ver: "${ver.trim()}"${customFilterInside.trim() ? `,\n        ${customFilterInside.trim()}` : ""}
@@ -1177,7 +1675,7 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
 
   function handleCopy() {
     if (!query) return;
-    navigator.clipboard.writeText(query);
+    copyToClipboard(query);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
 
@@ -1202,10 +1700,8 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-blue-400 focus:border-blue-400 outline-none" />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional, comma-separated)</span></label>
-            <input type="text" value={templateId} onChange={e => setTemplateId(e.target.value)}
-              placeholder="e.g. 100000296 or id1, id2"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-blue-400 focus:border-blue-400 outline-none" />
+            <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional, multi-select)</span></label>
+            <TemplateIdPicker value={templateIds} onChange={setTemplateIds} accent="blue" />
           </div>
         </div>
 
@@ -1276,7 +1772,7 @@ function RemoveChartEdepsQuery() {
   const [lib, setLib] = useState("clskldcmn");
   const [cid, setCid] = useState("");
   const [ver, setVer] = useState("2.0");
-  const [templateId, setTemplateId] = useState("");
+  const [templateIds, setTemplateIds] = useState([]);
   const [resKey, setResKey] = useState("chart");
   const [dataValuesRaw, setDataValuesRaw] = useState("");
   const [copied, setCopied] = useState(false);
@@ -1290,7 +1786,7 @@ function RemoveChartEdepsQuery() {
     if (!query) return;
     setExecLoading(true); setExecResult(null); setExecError("");
     try {
-      const r = await executeDefaultQuery({ ...connection, queryType: "remove-chart-edeps", params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateId.trim(), resKey: resKey.trim(), dataValues } });
+      const r = await executeDefaultQuery({ ...connection, queryType: "remove-chart-edeps", params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateIds, resKey: resKey.trim(), dataValues } });
       setExecResult(r);
     } catch (e) { setExecError(e.message); }
     finally { setExecLoading(false); }
@@ -1304,7 +1800,7 @@ function RemoveChartEdepsQuery() {
       cid: "${cid.trim()}",
       ver: "${ver.trim()}"
     }
-  }${templateId.trim() ? `,\n  "template_id": ${formatTemplateId(templateId.trim())}` : ""}
+  }${templateIds.length ? `,\n  "template_id": ${formatTemplateId(templateIds)}` : ""}
 }).forEach(function (template) {
 
   let isUpdated = false;
@@ -1343,7 +1839,7 @@ function RemoveChartEdepsQuery() {
 
   function handleCopy() {
     if (!query) return;
-    navigator.clipboard.writeText(query);
+    copyToClipboard(query);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
 
@@ -1378,9 +1874,7 @@ function RemoveChartEdepsQuery() {
           </div>
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional)</span></label>
-            <input type="text" value={templateId} onChange={e => setTemplateId(e.target.value)}
-              placeholder="e.g. knd_tmpl_123"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-red-400 focus:border-red-400 outline-none" />
+            <TemplateIdPicker value={templateIds} onChange={setTemplateIds} accent="red" />
           </div>
         </div>
 
@@ -1500,44 +1994,90 @@ function AddLinkedTemplatesQuery() {
   const [lib, setLib] = useState("clskldcmn");
   const [cid, setCid] = useState("");
   const [ver, setVer] = useState("1.0");
-  const [templateId, setTemplateId] = useState("");
-  const [linkedTemplatesRaw, setLinkedTemplatesRaw] = useState("");
+  const [templateIds, setTemplateIds] = useState([]);
+  const [mode, setMode] = useState("manual");
+  const [manualRaw, setManualRaw] = useState("");
+  const [autoRaw, setAutoRaw] = useState("");
+  const [entries, setEntries] = useState([]);
+  const [autoLoading, setAutoLoading] = useState(false);
+  const [autoError, setAutoError] = useState("");
   const [copied, setCopied] = useState(false);
   const [execResult, setExecResult] = useState(null);
   const [execError, setExecError] = useState("");
   const [execLoading, setExecLoading] = useState(false);
 
-  const linkedTemplates = linkedTemplatesRaw.split('\n').filter(Boolean).map(line => {
-    const parts = line.split(',').map(p => p.trim());
-    if (parts.length >= 3) {
-      return {
-        purpose: parts[0] || '',
-        docDesc: parts[1] || '',
-        templateId: parts[2] || '',
-        instancemode: parts[3] ? NumberInt(1) : NumberInt(1)
-      };
+  function parseManualEntries() {
+    return manualRaw.split('\n').map(l => l.trim()).filter(Boolean).map(line => {
+      const parts = line.split(',').map(p => p.trim());
+      if (parts.length >= 3) {
+        return { purpose: parts[0] || '', docDesc: parts[1] || '', templateId: parts[2] || '', instancemode: 1 };
+      }
+      return null;
+    }).filter(Boolean);
+  }
+
+  useEffect(() => {
+    if (mode === "manual") {
+      setEntries(parseManualEntries());
     }
-    return null;
-  }).filter(Boolean);
+  }, [manualRaw, mode]);
+
+  async function handleLoadFromTemplateIds() {
+    const raw = autoRaw.trim();
+    if (!raw) return;
+    const ids = raw.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+    if (!ids.length) return;
+
+    setAutoLoading(true);
+    setAutoError("");
+    try {
+      const data = await fetchTemplatesByIds({
+        uri: connection.uri,
+        database: connection.database,
+        collection: connection.collection,
+        templateIds: ids,
+      });
+      const templates = data.data || [];
+      const foundIds = new Set(templates.map(t => t.template_id));
+      const missing = ids.filter(id => !foundIds.has(id));
+      if (missing.length) {
+        setAutoError(`Could not find template(s): ${missing.join(", ")}`);
+      }
+      const parsed = templates
+        .filter(t => t.template_id)
+        .map(t => ({
+          purpose: t.purpose || "",
+          docDesc: t.name || "",
+          templateId: String(t.template_id),
+          instancemode: 1,
+        }));
+      setEntries(parsed);
+      setManualRaw(parsed.map(e => `${e.purpose}, ${e.docDesc}, ${e.templateId}`).join("\n"));
+    } catch (e) {
+      setAutoError(e.message || "Failed to load templates");
+    } finally {
+      setAutoLoading(false);
+    }
+  }
 
   async function handleExecute() {
-    if (!query) return;
+    if (!query || entries.length === 0) return;
     setExecLoading(true); setExecResult(null); setExecError("");
     try {
-      const r = await executeDefaultQuery({ ...connection, queryType: "add-linked-templates", params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateId.trim(), linkedTemplates } });
+      const r = await executeDefaultQuery({ ...connection, queryType: "add-linked-templates", params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateIds, linkedTemplates: entries } });
       setExecResult(r);
     } catch (e) { setExecError(e.message); }
     finally { setExecLoading(false); }
   }
 
-  const linkedTemplatesStr = linkedTemplates.length === 0
+  const linkedTemplatesStr = entries.length === 0
     ? '[\n    {\n      "purpose": "...",\n      "docDesc": "...",\n      "templateId": "...",\n      "instancemode": NumberInt(1)\n    }\n  ]'
-    : '[\n    ' + linkedTemplates.map(lt => `{\n      "purpose": "${lt.purpose}",\n      "docDesc": "${lt.docDesc}",\n      "templateId": "${lt.templateId}",\n      "instancemode": NumberInt(1)\n    }`).join(',\n    ') + '\n  ]';
+    : '[\n    ' + entries.map(lt => `{\n      "purpose": "${lt.purpose}",\n      "docDesc": "${lt.docDesc}",\n      "templateId": "${lt.templateId}",\n      "instancemode": NumberInt(1)\n    }`).join(',\n    ') + '\n  ]';
 
-  const query = (lib.trim() && cid.trim() && ver.trim() && linkedTemplates.length > 0)
+  const query = (lib.trim() && cid.trim() && ver.trim() && entries.length > 0)
     ? `db.knd_templates.updateMany(
   {
-${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())},\n` : ""}    "co": {
+${templateIds.length ? `    "template_id": ${formatTemplateId(templateIds)},\n` : ""}    "co": {
       $elemMatch: {
         lib: "${lib.trim()}",
         cid: "${cid.trim()}",
@@ -1557,16 +2097,40 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
 
   function handleCopy() {
     if (!query) return;
-    navigator.clipboard.writeText(query);
+    copyToClipboard(query);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
 
   return (
     <div className="space-y-5">
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
-        <h3 className="text-sm font-semibold text-gray-800 mb-4 flex items-center gap-2">
-          <Zap className="w-4 h-4 text-emerald-500" /> Add Linked Templates ($addToSet linkedTemplates)
-        </h3>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-sm font-semibold text-gray-800 flex items-center gap-2">
+            <Zap className="w-4 h-4 text-emerald-500" /> Add Linked Templates ($addToSet linkedTemplates)
+          </h3>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setMode("manual")}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
+                mode === "manual"
+                  ? "bg-emerald-50 border-emerald-300 text-emerald-700"
+                  : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+              }`}
+            >
+              Manual Entry
+            </button>
+            <button
+              onClick={() => setMode("auto")}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
+                mode === "auto"
+                  ? "bg-emerald-50 border-emerald-300 text-emerald-700"
+                  : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+              }`}
+            >
+              Auto-fill from Template IDs
+            </button>
+          </div>
+        </div>
         <p className="text-xs text-gray-500 mb-4">
           Adds linked template objects to the <code className="bg-gray-100 px-1 rounded font-mono">linkedTemplates</code> array for templates matching the component filter.
         </p>
@@ -1588,21 +2152,68 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
           </div>
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional)</span></label>
-            <input type="text" value={templateId} onChange={e => setTemplateId(e.target.value)} placeholder="e.g. knd_tmpl_123"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-emerald-400 focus:border-emerald-400 outline-none" />
+            <TemplateIdPicker value={templateIds} onChange={setTemplateIds} accent="emerald" />
           </div>
         </div>
-        <div>
-          <label className="block text-xs font-semibold text-gray-600 mb-1">Linked Templates (one per line: purpose, docDesc, templateId)</label>
-          <textarea
-            value={linkedTemplatesRaw}
-            onChange={e => setLinkedTemplatesRaw(e.target.value)}
-            placeholder="ord.homebound, Homebound Order, 100000309&#10;ord.careplan, Care Plan, 100000310"
-            rows={4}
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-emerald-400 focus:border-emerald-400 outline-none resize-y"
-          />
-          <p className="text-[10px] text-gray-400 mt-1">Format: purpose, docDesc, templateId (one per line)</p>
-        </div>
+
+        {mode === "manual" ? (
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">Linked Templates (one per line: purpose, docDesc, templateId)</label>
+            <textarea
+              value={manualRaw}
+              onChange={e => setManualRaw(e.target.value)}
+              placeholder="ord.homebound, Homebound Order, 100000309&#10;ord.careplan, Care Plan, 100000310"
+              rows={4}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-emerald-400 focus:border-emerald-400 outline-none resize-y"
+            />
+            <p className="text-[10px] text-gray-400 mt-1">Format: purpose, docDesc, templateId (one per line)</p>
+          </div>
+        ) : (
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">Template IDs (auto-fill purpose & docDesc)</label>
+            <div className="flex gap-2">
+              <textarea
+                value={autoRaw}
+                onChange={e => setAutoRaw(e.target.value)}
+                placeholder="100000309, 100000310, 100000311"
+                rows={4}
+                className="flex-1 px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-emerald-400 focus:border-emerald-400 outline-none resize-y"
+              />
+              <button
+                onClick={handleLoadFromTemplateIds}
+                disabled={autoLoading || !autoRaw.trim()}
+                className="px-4 py-2 text-sm font-medium bg-blue-50 text-blue-700 rounded-lg border border-blue-200 hover:bg-blue-100 disabled:opacity-50 transition-colors"
+              >
+                {autoLoading ? "Loading..." : "Load"}
+              </button>
+            </div>
+            {autoError && <p className="text-[10px] text-red-500 mt-1">{autoError}</p>}
+            <p className="text-[10px] text-gray-400 mt-1">purpose is taken from the template&apos;s purpose field and docDesc from its name field.</p>
+          </div>
+        )}
+
+        {entries.length > 0 && (
+          <div className="mt-4 border border-gray-200 rounded-lg overflow-hidden">
+            <table className="w-full text-xs">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-3 py-2 text-left font-semibold text-gray-600">purpose</th>
+                  <th className="px-3 py-2 text-left font-semibold text-gray-600">docDesc</th>
+                  <th className="px-3 py-2 text-left font-semibold text-gray-600">templateId</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {entries.map((e, i) => (
+                  <tr key={i}>
+                    <td className="px-3 py-2 font-mono text-gray-700">{e.purpose}</td>
+                    <td className="px-3 py-2 text-gray-700">{e.docDesc}</td>
+                    <td className="px-3 py-2 font-mono text-gray-700">{e.templateId}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {query && (
@@ -1615,7 +2226,7 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
                 {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                 {copied ? 'Copied!' : 'Copy'}
               </button>
-              <button onClick={handleExecute} disabled={execLoading}
+              <button onClick={handleExecute} disabled={execLoading || entries.length === 0}
                 className="flex items-center gap-1 px-3 py-1.5 text-xs bg-blue-50 text-blue-700 rounded-lg border border-blue-200 hover:bg-blue-100 transition-colors disabled:opacity-50">
                 <Play className="w-3 h-3" /> {execLoading ? '...' : 'Execute'}
               </button>
@@ -1638,20 +2249,79 @@ function RemoveLinkedTemplatesQuery() {
   const [lib, setLib] = useState("clskldcmn");
   const [cid, setCid] = useState("");
   const [ver, setVer] = useState("1.0");
-  const [templateId, setTemplateId] = useState("");
-  const [linkedTemplateIdsRaw, setLinkedTemplateIdsRaw] = useState("");
+  const [templateIds, setTemplateIds] = useState([]);
+  const [mode, setMode] = useState("manual");
+  const [manualRaw, setManualRaw] = useState("");
+  const [autoRaw, setAutoRaw] = useState("");
+  const [entries, setEntries] = useState([]);
+  const [autoLoading, setAutoLoading] = useState(false);
+  const [autoError, setAutoError] = useState("");
   const [copied, setCopied] = useState(false);
   const [execResult, setExecResult] = useState(null);
   const [execError, setExecError] = useState("");
   const [execLoading, setExecLoading] = useState(false);
 
-  const linkedTemplateIds = linkedTemplateIdsRaw.split(/[\s,]+/).filter(Boolean);
+  function parseManualEntries() {
+    return manualRaw.split('\n').map(l => l.trim()).filter(Boolean).map(line => {
+      const parts = line.split(',').map(p => p.trim());
+      if (parts.length >= 3) {
+        return { purpose: parts[0] || '', docDesc: parts[1] || '', templateId: parts[2] || '', instancemode: 1 };
+      }
+      return null;
+    }).filter(Boolean);
+  }
+
+  useEffect(() => {
+    if (mode === "manual") {
+      setEntries(parseManualEntries());
+    }
+  }, [manualRaw, mode]);
+
+  async function handleLoadFromTemplateIds() {
+    const raw = autoRaw.trim();
+    if (!raw) return;
+    const ids = raw.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+    if (!ids.length) return;
+
+    setAutoLoading(true);
+    setAutoError("");
+    try {
+      const data = await fetchTemplatesByIds({
+        uri: connection.uri,
+        database: connection.database,
+        collection: connection.collection,
+        templateIds: ids,
+      });
+      const templates = data.data || [];
+      const foundIds = new Set(templates.map(t => t.template_id));
+      const missing = ids.filter(id => !foundIds.has(id));
+      if (missing.length) {
+        setAutoError(`Could not find template(s): ${missing.join(", ")}`);
+      }
+      const parsed = templates
+        .filter(t => t.template_id)
+        .map(t => ({
+          purpose: t.purpose || "",
+          docDesc: t.name || "",
+          templateId: String(t.template_id),
+          instancemode: 1,
+        }));
+      setEntries(parsed);
+      setManualRaw(parsed.map(e => `${e.purpose}, ${e.docDesc}, ${e.templateId}`).join("\n"));
+    } catch (e) {
+      setAutoError(e.message || "Failed to load templates");
+    } finally {
+      setAutoLoading(false);
+    }
+  }
+
+  const linkedTemplateIds = entries.map(e => e.templateId).filter(Boolean);
 
   async function handleExecute() {
-    if (!query) return;
+    if (!query || linkedTemplateIds.length === 0) return;
     setExecLoading(true); setExecResult(null); setExecError("");
     try {
-      const r = await executeDefaultQuery({ ...connection, queryType: "remove-linked-templates", params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateId.trim(), linkedTemplateIds } });
+      const r = await executeDefaultQuery({ ...connection, queryType: "remove-linked-templates", params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateIds, linkedTemplateIds } });
       setExecResult(r);
     } catch (e) { setExecError(e.message); }
     finally { setExecLoading(false); }
@@ -1664,7 +2334,7 @@ function RemoveLinkedTemplatesQuery() {
   const query = (lib.trim() && cid.trim() && ver.trim() && linkedTemplateIds.length > 0)
     ? `db.knd_templates.updateMany(
   {
-${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())},\n` : ""}    "co": {
+${templateIds.length ? `    "template_id": ${formatTemplateId(templateIds)},\n` : ""}    "co": {
       $elemMatch: {
         lib: "${lib.trim()}",
         cid: "${cid.trim()}",
@@ -1684,16 +2354,40 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
 
   function handleCopy() {
     if (!query) return;
-    navigator.clipboard.writeText(query);
+    copyToClipboard(query);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
 
   return (
     <div className="space-y-5">
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
-        <h3 className="text-sm font-semibold text-gray-800 mb-4 flex items-center gap-2">
-          <Zap className="w-4 h-4 text-red-500" /> Remove Linked Templates ($pull linkedTemplates by templateId)
-        </h3>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-sm font-semibold text-gray-800 flex items-center gap-2">
+            <Zap className="w-4 h-4 text-red-500" /> Remove Linked Templates ($pull linkedTemplates by templateId)
+          </h3>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setMode("manual")}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
+                mode === "manual"
+                  ? "bg-red-50 border-red-300 text-red-700"
+                  : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+              }`}
+            >
+              Manual Entry
+            </button>
+            <button
+              onClick={() => setMode("auto")}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
+                mode === "auto"
+                  ? "bg-red-50 border-red-300 text-red-700"
+                  : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+              }`}
+            >
+              Auto-fill from Template IDs
+            </button>
+          </div>
+        </div>
         <p className="text-xs text-gray-500 mb-4">
           Removes linked template objects from the <code className="bg-gray-100 px-1 rounded font-mono">linkedTemplates</code> array by their <code className="bg-gray-100 px-1 rounded font-mono">templateId</code> values.
         </p>
@@ -1715,21 +2409,68 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
           </div>
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional)</span></label>
-            <input type="text" value={templateId} onChange={e => setTemplateId(e.target.value)} placeholder="e.g. knd_tmpl_123"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-red-400 focus:border-red-400 outline-none" />
+            <TemplateIdPicker value={templateIds} onChange={setTemplateIds} accent="red" />
           </div>
         </div>
-        <div>
-          <label className="block text-xs font-semibold text-gray-600 mb-1">Linked Template IDs to Remove</label>
-          <textarea
-            value={linkedTemplateIdsRaw}
-            onChange={e => setLinkedTemplateIdsRaw(e.target.value)}
-            placeholder="100000309, 100000310, 100000311"
-            rows={3}
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-red-400 focus:border-red-400 outline-none resize-y"
-          />
-          <p className="text-[10px] text-gray-400 mt-1">Comma or space-separated template IDs</p>
-        </div>
+
+        {mode === "manual" ? (
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">Linked Templates to Remove (one per line: purpose, docDesc, templateId)</label>
+            <textarea
+              value={manualRaw}
+              onChange={e => setManualRaw(e.target.value)}
+              placeholder="ord.homebound, Homebound Order, 100000309&#10;ord.careplan, Care Plan, 100000310"
+              rows={4}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-red-400 focus:border-red-400 outline-none resize-y"
+            />
+            <p className="text-[10px] text-gray-400 mt-1">Format: purpose, docDesc, templateId (one per line). Only templateId is used for removal.</p>
+          </div>
+        ) : (
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">Template IDs (auto-fill purpose & docDesc)</label>
+            <div className="flex gap-2">
+              <textarea
+                value={autoRaw}
+                onChange={e => setAutoRaw(e.target.value)}
+                placeholder="100000309, 100000310, 100000311"
+                rows={4}
+                className="flex-1 px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-red-400 focus:border-red-400 outline-none resize-y"
+              />
+              <button
+                onClick={handleLoadFromTemplateIds}
+                disabled={autoLoading || !autoRaw.trim()}
+                className="px-4 py-2 text-sm font-medium bg-blue-50 text-blue-700 rounded-lg border border-blue-200 hover:bg-blue-100 disabled:opacity-50 transition-colors"
+              >
+                {autoLoading ? "Loading..." : "Load"}
+              </button>
+            </div>
+            {autoError && <p className="text-[10px] text-red-500 mt-1">{autoError}</p>}
+            <p className="text-[10px] text-gray-400 mt-1">purpose is taken from the template&apos;s purpose field and docDesc from its name field.</p>
+          </div>
+        )}
+
+        {entries.length > 0 && (
+          <div className="mt-4 border border-gray-200 rounded-lg overflow-hidden">
+            <table className="w-full text-xs">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-3 py-2 text-left font-semibold text-gray-600">purpose</th>
+                  <th className="px-3 py-2 text-left font-semibold text-gray-600">docDesc</th>
+                  <th className="px-3 py-2 text-left font-semibold text-gray-600">templateId</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {entries.map((e, i) => (
+                  <tr key={i}>
+                    <td className="px-3 py-2 font-mono text-gray-700">{e.purpose}</td>
+                    <td className="px-3 py-2 text-gray-700">{e.docDesc}</td>
+                    <td className="px-3 py-2 font-mono text-gray-700">{e.templateId}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {query && (
@@ -1742,7 +2483,7 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
                 {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                 {copied ? 'Copied!' : 'Copy'}
               </button>
-              <button onClick={handleExecute} disabled={execLoading}
+              <button onClick={handleExecute} disabled={execLoading || linkedTemplateIds.length === 0}
                 className="flex items-center gap-1 px-3 py-1.5 text-xs bg-blue-50 text-blue-700 rounded-lg border border-blue-200 hover:bg-blue-100 transition-colors disabled:opacity-50">
                 <Play className="w-3 h-3" /> {execLoading ? '...' : 'Execute'}
               </button>
@@ -1764,49 +2505,110 @@ function AddComponentLinkedTemplatesQuery() {
   const { connection } = useConnection();
   const [cid, setCid] = useState("Orders");
   const [ver, setVer] = useState("1.0");
-  const [templateId, setTemplateId] = useState("");
-  const [purpose, setPurpose] = useState("");
-  const [docDesc, setDocDesc] = useState("");
-  const [linkedTemplateId, setLinkedTemplateId] = useState("");
+  const [templateIds, setTemplateIds] = useState([]);
+  const [mode, setMode] = useState("manual");
+  const [manualRaw, setManualRaw] = useState("");
+  const [autoRaw, setAutoRaw] = useState("");
+  const [entries, setEntries] = useState([]);
+  const [autoLoading, setAutoLoading] = useState(false);
+  const [autoError, setAutoError] = useState("");
   const [copied, setCopied] = useState(false);
   const [execResult, setExecResult] = useState(null);
   const [execError, setExecError] = useState("");
   const [execLoading, setExecLoading] = useState(false);
 
+  useEffect(() => {
+    if (mode === "manual") {
+      setEntries(parseManualEntries());
+    }
+  }, [manualRaw, mode]);
+
+  function parseManualEntries() {
+    const lines = manualRaw.split(/\n/).map(l => l.trim()).filter(Boolean);
+    const parsed = [];
+    for (const line of lines) {
+      const parts = line.split(',').map(p => p.trim());
+      if (parts.length >= 3) {
+        parsed.push({ purpose: parts[0], docDesc: parts[1], templateId: parts[2], instancemode: 1 });
+      }
+    }
+    return parsed;
+  }
+
+  function handleParseManual() {
+    setEntries(parseManualEntries());
+  }
+
+  async function handleLoadFromTemplateIds() {
+    const raw = autoRaw.trim();
+    if (!raw) return;
+    const ids = raw.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+    if (!ids.length) return;
+
+    setAutoLoading(true);
+    setAutoError("");
+    try {
+      const data = await fetchTemplatesByIds({
+        uri: connection.uri,
+        database: connection.database,
+        collection: connection.collection,
+        templateIds: ids,
+      });
+      const templates = data.data || [];
+      const foundIds = new Set(templates.map(t => t.template_id));
+      const missing = ids.filter(id => !foundIds.has(id));
+      if (missing.length) {
+        setAutoError(`Could not find template(s): ${missing.join(", ")}`);
+      }
+      const parsed = templates
+        .filter(t => t.template_id)
+        .map(t => ({
+          purpose: t.purpose || "",
+          docDesc: t.name || "",
+          templateId: String(t.template_id),
+          instancemode: 1,
+        }));
+      setEntries(parsed);
+      setManualRaw(parsed.map(e => `${e.purpose}, ${e.docDesc}, ${e.templateId}`).join("\n"));
+    } catch (e) {
+      setAutoError(e.message || "Failed to load templates");
+    } finally {
+      setAutoLoading(false);
+    }
+  }
+
   async function handleExecute() {
-    if (!query) return;
+    if (!query || entries.length === 0) return;
     setExecLoading(true); setExecResult(null); setExecError("");
     try {
-      const linkedTemplate = {
-        purpose: purpose.trim(),
-        docDesc: docDesc.trim(),
-        templateId: linkedTemplateId.trim(),
-        instancemode: NumberInt(1)
-      };
-      const r = await executeDefaultQuery({ ...connection, queryType: "add-component-linked-templates", params: { cid: cid.trim(), ver: ver.trim(), templateId: templateId.trim(), linkedTemplate } });
+      const r = await executeDefaultQuery({
+        ...connection,
+        queryType: "add-component-linked-templates",
+        params: { cid: cid.trim(), ver: ver.trim(), templateId: templateIds, linkedTemplates: entries },
+      });
       setExecResult(r);
     } catch (e) { setExecError(e.message); }
     finally { setExecLoading(false); }
   }
 
-  const query = (cid.trim() && ver.trim() && purpose.trim() && docDesc.trim() && linkedTemplateId.trim())
+  const hasInputs = cid.trim() && ver.trim();
+
+  const query = hasInputs && entries.length > 0
     ? `db.knd_templates.updateMany(
   {
-${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())},\n` : ""}    "co": {
+${templateIds.length ? `    "template_id": ${formatTemplateId(templateIds)},\n` : ""}    "co": {
       $elemMatch: {
         cid: "${cid.trim()}",
-        ver: "${ver.trim()}",
-        "init.linkedTemplates.templateId": { $ne: "${linkedTemplateId.trim()}" }
+        ver: "${ver.trim()}"
       }
     }
   },
   {
     $addToSet: {
       "co.$.init.linkedTemplates": {
-        purpose: "${purpose.trim()}",
-        docDesc: "${docDesc.trim()}",
-        templateId: "${linkedTemplateId.trim()}",
-        instancemode: NumberInt(1)
+        $each: [
+${entries.map(e => `          { purpose: "${e.purpose}", docDesc: "${e.docDesc}", templateId: "${e.templateId}", instancemode: NumberInt(1) }`).join(",\n")}
+        ]
       }
     }
   }
@@ -1815,18 +2617,42 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
 
   function handleCopy() {
     if (!query) return;
-    navigator.clipboard.writeText(query);
+    copyToClipboard(query);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
 
   return (
     <div className="space-y-5">
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
-        <h3 className="text-sm font-semibold text-gray-800 mb-4 flex items-center gap-2">
-          <Zap className="w-4 h-4 text-emerald-500" /> Add Component Linked Templates ($addToSet co.$.init.linkedTemplates)
-        </h3>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-sm font-semibold text-gray-800 flex items-center gap-2">
+            <Zap className="w-4 h-4 text-emerald-500" /> Add Component Linked Templates ($addToSet co.$.init.linkedTemplates)
+          </h3>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setMode("manual")}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
+                mode === "manual"
+                  ? "bg-emerald-50 border-emerald-300 text-emerald-700"
+                  : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+              }`}
+            >
+              Manual Entry
+            </button>
+            <button
+              onClick={() => setMode("auto")}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
+                mode === "auto"
+                  ? "bg-emerald-50 border-emerald-300 text-emerald-700"
+                  : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+              }`}
+            >
+              Auto-fill from Template IDs
+            </button>
+          </div>
+        </div>
         <p className="text-xs text-gray-500 mb-4">
-          Adds linked template object to the <code className="bg-gray-100 px-1 rounded font-mono">co.$.init.linkedTemplates</code> array using positional operator.
+          Adds linked template objects to the <code className="bg-gray-100 px-1 rounded font-mono">co.$.init.linkedTemplates</code> array using positional operator.
         </p>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
           <div>
@@ -1841,27 +2667,69 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
           </div>
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional)</span></label>
-            <input type="text" value={templateId} onChange={e => setTemplateId(e.target.value)} placeholder="e.g. 100000019,100000020"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-emerald-400 focus:border-emerald-400 outline-none" />
+            <TemplateIdPicker value={templateIds} onChange={setTemplateIds} accent="emerald" />
           </div>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+
+        {mode === "manual" ? (
           <div>
-            <label className="block text-xs font-semibold text-gray-600 mb-1">purpose</label>
-            <input type="text" value={purpose} onChange={e => setPurpose(e.target.value)} placeholder="e.g. ord.relatedness"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-emerald-400 focus:border-emerald-400 outline-none" />
+            <label className="block text-xs font-semibold text-gray-600 mb-1">Linked Templates (one per line: purpose, docDesc, templateId)</label>
+            <textarea
+              value={manualRaw}
+              onChange={e => { setManualRaw(e.target.value); }}
+              onBlur={handleParseManual}
+              placeholder={`ord.relatedness, Relatedness Change Order, 100000817\nord.f2f, Face to Face, 100000818`}
+              rows={5}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-emerald-400 focus:border-emerald-400 outline-none resize-y"
+            />
+            <p className="text-[10px] text-gray-400 mt-1">Format: purpose, docDesc, templateId (one per line). Parsed entries appear below.</p>
           </div>
+        ) : (
           <div>
-            <label className="block text-xs font-semibold text-gray-600 mb-1">docDesc</label>
-            <input type="text" value={docDesc} onChange={e => setDocDesc(e.target.value)} placeholder="e.g. Relatedness Change Order"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-400 focus:border-emerald-400 outline-none" />
+            <label className="block text-xs font-semibold text-gray-600 mb-1">Template IDs (auto-fill purpose & docDesc)</label>
+            <div className="flex gap-2">
+              <textarea
+                value={autoRaw}
+                onChange={e => setAutoRaw(e.target.value)}
+                placeholder="100000817, 100000818, 100000819"
+                rows={4}
+                className="flex-1 px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-emerald-400 focus:border-emerald-400 outline-none resize-y"
+              />
+              <button
+                onClick={handleLoadFromTemplateIds}
+                disabled={autoLoading || !autoRaw.trim()}
+                className="px-4 py-2 text-sm font-medium bg-blue-50 text-blue-700 rounded-lg border border-blue-200 hover:bg-blue-100 disabled:opacity-50 transition-colors"
+              >
+                {autoLoading ? "Loading..." : "Load"}
+              </button>
+            </div>
+            {autoError && <p className="text-[10px] text-red-500 mt-1">{autoError}</p>}
+            <p className="text-[10px] text-gray-400 mt-1">purpose is taken from the template&apos;s purpose field and docDesc from its name field.</p>
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-gray-600 mb-1">Linked Template ID</label>
-            <input type="text" value={linkedTemplateId} onChange={e => setLinkedTemplateId(e.target.value)} placeholder="e.g. 100000817"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-emerald-400 focus:border-emerald-400 outline-none" />
+        )}
+
+        {entries.length > 0 && (
+          <div className="mt-4 border border-gray-200 rounded-lg overflow-hidden">
+            <table className="w-full text-xs">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-3 py-2 text-left font-semibold text-gray-600">purpose</th>
+                  <th className="px-3 py-2 text-left font-semibold text-gray-600">docDesc</th>
+                  <th className="px-3 py-2 text-left font-semibold text-gray-600">templateId</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {entries.map((e, i) => (
+                  <tr key={i}>
+                    <td className="px-3 py-2 font-mono text-gray-700">{e.purpose}</td>
+                    <td className="px-3 py-2 text-gray-700">{e.docDesc}</td>
+                    <td className="px-3 py-2 font-mono text-gray-700">{e.templateId}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        </div>
+        )}
       </div>
 
       {query && (
@@ -1874,7 +2742,7 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
                 {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                 {copied ? 'Copied!' : 'Copy'}
               </button>
-              <button onClick={handleExecute} disabled={execLoading}
+              <button onClick={handleExecute} disabled={execLoading || entries.length === 0}
                 className="flex items-center gap-1 px-3 py-1.5 text-xs bg-blue-50 text-blue-700 rounded-lg border border-blue-200 hover:bg-blue-100 transition-colors disabled:opacity-50">
                 <Play className="w-3 h-3" /> {execLoading ? '...' : 'Execute'}
               </button>
@@ -1896,27 +2764,92 @@ function RemoveComponentLinkedTemplatesQuery() {
   const { connection } = useConnection();
   const [cid, setCid] = useState("Orders");
   const [ver, setVer] = useState("1.0");
-  const [templateId, setTemplateId] = useState("");
-  const [linkedTemplateId, setLinkedTemplateId] = useState("");
+  const [templateIds, setTemplateIds] = useState([]);
+  const [mode, setMode] = useState("manual");
+  const [manualRaw, setManualRaw] = useState("");
+  const [autoRaw, setAutoRaw] = useState("");
+  const [entries, setEntries] = useState([]);
+  const [autoLoading, setAutoLoading] = useState(false);
+  const [autoError, setAutoError] = useState("");
   const [copied, setCopied] = useState(false);
   const [execResult, setExecResult] = useState(null);
   const [execError, setExecError] = useState("");
   const [execLoading, setExecLoading] = useState(false);
 
+  function parseManualEntries() {
+    return manualRaw.split('\n').map(l => l.trim()).filter(Boolean).map(line => {
+      const parts = line.split(',').map(p => p.trim());
+      if (parts.length >= 3) {
+        return { purpose: parts[0] || '', docDesc: parts[1] || '', templateId: parts[2] || '', instancemode: 1 };
+      }
+      return null;
+    }).filter(Boolean);
+  }
+
+  useEffect(() => {
+    if (mode === "manual") {
+      setEntries(parseManualEntries());
+    }
+  }, [manualRaw, mode]);
+
+  async function handleLoadFromTemplateIds() {
+    const raw = autoRaw.trim();
+    if (!raw) return;
+    const ids = raw.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+    if (!ids.length) return;
+
+    setAutoLoading(true);
+    setAutoError("");
+    try {
+      const data = await fetchTemplatesByIds({
+        uri: connection.uri,
+        database: connection.database,
+        collection: connection.collection,
+        templateIds: ids,
+      });
+      const templates = data.data || [];
+      const foundIds = new Set(templates.map(t => t.template_id));
+      const missing = ids.filter(id => !foundIds.has(id));
+      if (missing.length) {
+        setAutoError(`Could not find template(s): ${missing.join(", ")}`);
+      }
+      const parsed = templates
+        .filter(t => t.template_id)
+        .map(t => ({
+          purpose: t.purpose || "",
+          docDesc: t.name || "",
+          templateId: String(t.template_id),
+          instancemode: 1,
+        }));
+      setEntries(parsed);
+      setManualRaw(parsed.map(e => `${e.purpose}, ${e.docDesc}, ${e.templateId}`).join("\n"));
+    } catch (e) {
+      setAutoError(e.message || "Failed to load templates");
+    } finally {
+      setAutoLoading(false);
+    }
+  }
+
+  const linkedTemplateIds = entries.map(e => e.templateId).filter(Boolean);
+
   async function handleExecute() {
-    if (!query) return;
+    if (!query || linkedTemplateIds.length === 0) return;
     setExecLoading(true); setExecResult(null); setExecError("");
     try {
-      const r = await executeDefaultQuery({ ...connection, queryType: "remove-component-linked-templates", params: { cid: cid.trim(), ver: ver.trim(), templateId: templateId.trim(), linkedTemplateId: linkedTemplateId.trim() } });
+      const r = await executeDefaultQuery({ ...connection, queryType: "remove-component-linked-templates", params: { cid: cid.trim(), ver: ver.trim(), templateId: templateIds, linkedTemplateIds } });
       setExecResult(r);
     } catch (e) { setExecError(e.message); }
     finally { setExecLoading(false); }
   }
 
-  const query = (cid.trim() && ver.trim() && linkedTemplateId.trim())
+  const linkedTemplateIdsStr = linkedTemplateIds.length === 0
+    ? '["..."]'
+    : '["' + linkedTemplateIds.join('", "') + '"]';
+
+  const query = (cid.trim() && ver.trim() && linkedTemplateIds.length > 0)
     ? `db.knd_templates.updateMany(
   {
-${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())},\n` : ""}    "co": {
+${templateIds.length ? `    "template_id": ${formatTemplateId(templateIds)},\n` : ""}    "co": {
       $elemMatch: {
         cid: "${cid.trim()}",
         ver: "${ver.trim()}"
@@ -1926,7 +2859,7 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
   {
     $pull: {
       "co.$.init.linkedTemplates": {
-        templateId: "${linkedTemplateId.trim()}"
+        templateId: { $in: ${linkedTemplateIdsStr} }
       }
     }
   }
@@ -1935,18 +2868,42 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
 
   function handleCopy() {
     if (!query) return;
-    navigator.clipboard.writeText(query);
+    copyToClipboard(query);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
 
   return (
     <div className="space-y-5">
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
-        <h3 className="text-sm font-semibold text-gray-800 mb-4 flex items-center gap-2">
-          <Zap className="w-4 h-4 text-red-500" /> Remove Component Linked Templates ($pull co.$.init.linkedTemplates)
-        </h3>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-sm font-semibold text-gray-800 flex items-center gap-2">
+            <Zap className="w-4 h-4 text-red-500" /> Remove Component Linked Templates ($pull co.$.init.linkedTemplates)
+          </h3>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setMode("manual")}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
+                mode === "manual"
+                  ? "bg-red-50 border-red-300 text-red-700"
+                  : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+              }`}
+            >
+              Manual Entry
+            </button>
+            <button
+              onClick={() => setMode("auto")}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
+                mode === "auto"
+                  ? "bg-red-50 border-red-300 text-red-700"
+                  : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+              }`}
+            >
+              Auto-fill from Template IDs
+            </button>
+          </div>
+        </div>
         <p className="text-xs text-gray-500 mb-4">
-          Removes linked template object from the <code className="bg-gray-100 px-1 rounded font-mono">co.$.init.linkedTemplates</code> array by templateId.
+          Removes linked template objects from the <code className="bg-gray-100 px-1 rounded font-mono">co.$.init.linkedTemplates</code> array by templateId.
         </p>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
           <div>
@@ -1961,15 +2918,68 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
           </div>
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional)</span></label>
-            <input type="text" value={templateId} onChange={e => setTemplateId(e.target.value)} placeholder="e.g. 100000019,100000020"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-red-400 focus:border-red-400 outline-none" />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-gray-600 mb-1">Linked Template ID to Remove</label>
-            <input type="text" value={linkedTemplateId} onChange={e => setLinkedTemplateId(e.target.value)} placeholder="e.g. 100000817"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-red-400 focus:border-red-400 outline-none" />
+            <TemplateIdPicker value={templateIds} onChange={setTemplateIds} accent="red" />
           </div>
         </div>
+
+        {mode === "manual" ? (
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">Linked Templates to Remove (one per line: purpose, docDesc, templateId)</label>
+            <textarea
+              value={manualRaw}
+              onChange={e => setManualRaw(e.target.value)}
+              placeholder="ord.relatedness, Relatedness Change Order, 100000817&#10;ord.f2f, Face to Face, 100000818"
+              rows={4}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-red-400 focus:border-red-400 outline-none resize-y"
+            />
+            <p className="text-[10px] text-gray-400 mt-1">Format: purpose, docDesc, templateId (one per line). Only templateId is used for removal.</p>
+          </div>
+        ) : (
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">Template IDs (auto-fill purpose & docDesc)</label>
+            <div className="flex gap-2">
+              <textarea
+                value={autoRaw}
+                onChange={e => setAutoRaw(e.target.value)}
+                placeholder="100000817, 100000818, 100000819"
+                rows={4}
+                className="flex-1 px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-red-400 focus:border-red-400 outline-none resize-y"
+              />
+              <button
+                onClick={handleLoadFromTemplateIds}
+                disabled={autoLoading || !autoRaw.trim()}
+                className="px-4 py-2 text-sm font-medium bg-blue-50 text-blue-700 rounded-lg border border-blue-200 hover:bg-blue-100 disabled:opacity-50 transition-colors"
+              >
+                {autoLoading ? "Loading..." : "Load"}
+              </button>
+            </div>
+            {autoError && <p className="text-[10px] text-red-500 mt-1">{autoError}</p>}
+            <p className="text-[10px] text-gray-400 mt-1">purpose is taken from the template&apos;s purpose field and docDesc from its name field.</p>
+          </div>
+        )}
+
+        {entries.length > 0 && (
+          <div className="mt-4 border border-gray-200 rounded-lg overflow-hidden">
+            <table className="w-full text-xs">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-3 py-2 text-left font-semibold text-gray-600">purpose</th>
+                  <th className="px-3 py-2 text-left font-semibold text-gray-600">docDesc</th>
+                  <th className="px-3 py-2 text-left font-semibold text-gray-600">templateId</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {entries.map((e, i) => (
+                  <tr key={i}>
+                    <td className="px-3 py-2 font-mono text-gray-700">{e.purpose}</td>
+                    <td className="px-3 py-2 text-gray-700">{e.docDesc}</td>
+                    <td className="px-3 py-2 font-mono text-gray-700">{e.templateId}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {query && (
@@ -1982,7 +2992,7 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
                 {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                 {copied ? 'Copied!' : 'Copy'}
               </button>
-              <button onClick={handleExecute} disabled={execLoading}
+              <button onClick={handleExecute} disabled={execLoading || linkedTemplateIds.length === 0}
                 className="flex items-center gap-1 px-3 py-1.5 text-xs bg-blue-50 text-blue-700 rounded-lg border border-blue-200 hover:bg-blue-100 transition-colors disabled:opacity-50">
                 <Play className="w-3 h-3" /> {execLoading ? '...' : 'Execute'}
               </button>
@@ -2004,7 +3014,7 @@ function AddRulesQuery() {
   const { connection } = useConnection();
   const [mode, setMode] = useState("builder"); // "builder" | "paste"
   const [components, setComponents] = useState([{ lib: "clskldcmn", cid: "", ver: "1.0" }]);
-  const [templateId, setTemplateId] = useState("");
+  const [templateIds, setTemplateIds] = useState([]);
   const [customFilterInside, setCustomFilterInside] = useState("");
   const [customFilterOutside, setCustomFilterOutside] = useState("");
   const [rules, setRules] = useState([newRule(0)]);
@@ -2102,7 +3112,7 @@ ${components.map(c => `        {
   const query = hasValidRules
     ? `db.getCollection('knd_templates').updateMany(
   {
-${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())},\n` : ""}    "co": ${coFilter},
+${templateIds.length ? `    "template_id": ${formatTemplateId(templateIds)},\n` : ""}    "co": ${coFilter},
     "rules": { $ne: null }${customFilterOutside.trim() ? `,\n    ${customFilterOutside.trim()}` : ""}
   },
   {
@@ -2115,7 +3125,7 @@ ${setEntries}
 
   function handleCopy() {
     if (!query) return;
-    navigator.clipboard.writeText(query);
+    copyToClipboard(query);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
 
@@ -2123,7 +3133,7 @@ ${setEntries}
     if (!hasValidRules) return;
     setExecLoading(true); setExecResult(null); setExecError("");
     try {
-      const r = await executeDefaultQuery({ ...connection, queryType: "add-rules", params: { components: components.map(c => ({ lib: c.lib.trim(), cid: c.cid.trim(), ver: c.ver.trim() })), templateId: templateId.trim(), rules: rulesObj, customFilterOutside: customFilterOutside.trim() } });
+      const r = await executeDefaultQuery({ ...connection, queryType: "add-rules", params: { components: components.map(c => ({ lib: c.lib.trim(), cid: c.cid.trim(), ver: c.ver.trim() })), templateId: templateIds, rules: rulesObj, customFilterOutside: customFilterOutside.trim() } });
       setExecResult(r);
     } catch (e) { setExecError(e.message); }
     finally { setExecLoading(false); }
@@ -2151,8 +3161,7 @@ ${setEntries}
         <div className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional)</span></label>
-            <input type="text" value={templateId} onChange={e => setTemplateId(e.target.value)} placeholder="e.g. knd_tmpl_123"
-              className="w-full md:w-1/4 px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+            <TemplateIdPicker value={templateIds} onChange={setTemplateIds} />
           </div>
 
           <div>
@@ -2397,7 +3406,7 @@ ${setEntries}
 function AddRuleSetQuery() {
   const { connection } = useConnection();
   const [components, setComponents] = useState([{ cid: "", ver: "" }]);
-  const [templateId, setTemplateId] = useState("");
+  const [templateIds, setTemplateIds] = useState([]);
   const [customFilterInside, setCustomFilterInside] = useState("");
   const [customFilterOutside, setCustomFilterOutside] = useState("");
   const [ruleSetName, setRuleSetName] = useState("submit");
@@ -2439,7 +3448,7 @@ ${components.map(c => `        {
 
   const query = hasValid ? `db.getCollection('knd_templates').updateMany(
   {
-${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())},\n` : ""}${excludeTest ? `    "isTest": { "$ne": true },\n` : ""}    "co": ${coFilter},
+${templateIds.length ? `    "template_id": ${formatTemplateId(templateIds)},\n` : ""}${excludeTest ? `    "isTest": { "$ne": true },\n` : ""}    "co": ${coFilter},
     "ruleSets": { "$exists": true, "$ne": null }${customFilterOutside.trim() ? `,\n    ${customFilterOutside.trim()}` : ""}
   },
   {
@@ -2455,7 +3464,7 @@ ${ruleKeysStr}
 
   function handleCopy() {
     if (!query) return;
-    navigator.clipboard.writeText(query);
+    copyToClipboard(query);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
 
@@ -2466,7 +3475,7 @@ ${ruleKeysStr}
       const r = await executeDefaultQuery({
         ...connection,
         queryType: "add-rule-set",
-        params: { components: components.map(c => ({ cid: c.cid.trim(), ver: c.ver.trim() })), templateId: templateId.trim(), ruleSetName, ruleKeys, excludeTest, customFilterOutside: customFilterOutside.trim() }
+        params: { components: components.map(c => ({ cid: c.cid.trim(), ver: c.ver.trim() })), templateId: templateIds, ruleSetName, ruleKeys, excludeTest, customFilterOutside: customFilterOutside.trim() }
       });
       setExecResult(r);
     } catch (e) { setExecError(e.message); }
@@ -2483,8 +3492,7 @@ ${ruleKeysStr}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional)</span></label>
-              <input type="text" value={templateId} onChange={e => setTemplateId(e.target.value)} placeholder="e.g. knd_tmpl_123"
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 outline-none" />
+              <TemplateIdPicker value={templateIds} onChange={setTemplateIds} accent="indigo" />
             </div>
             <div>
               <label className="block text-xs font-semibold text-gray-600 mb-1">Rule Set</label>
@@ -2613,7 +3621,7 @@ function DeleteRuleSetQuery() {
   const { connection } = useConnection();
   const [cid, setCid] = useState("");
   const [ver, setVer] = useState("");
-  const [templateId, setTemplateId] = useState("");
+  const [templateIds, setTemplateIds] = useState([]);
   const [customFilterInside, setCustomFilterInside] = useState("");
   const [customFilterOutside, setCustomFilterOutside] = useState("");
   const [ruleSetName, setRuleSetName] = useState("submit");
@@ -2638,13 +3646,13 @@ function DeleteRuleSetQuery() {
   function clearAll() { setSelectedKeys([]); }
 
   async function handleFind() {
-    if (!cid.trim() && !ver.trim() && !templateId.trim()) return;
+    if (!cid.trim() && !ver.trim() && templateIds.length === 0) return;
     setFindLoading(true); setFindError(""); setFoundTemplates(null);
     try {
       const r = await executeDefaultQuery({
         ...connection,
         queryType: "find-rule-set-templates",
-        params: { cid: cid.trim(), ver: ver.trim(), templateId: templateId.trim(), ruleSetName }
+        params: { cid: cid.trim(), ver: ver.trim(), templateId: templateIds, ruleSetName }
       });
       setFoundTemplates(r.templates || []);
     } catch (e) { setFindError(e.message); }
@@ -2662,7 +3670,7 @@ function DeleteRuleSetQuery() {
       if (customFilterInside.trim()) coConditions.push(`        ${customFilterInside.trim()}`);
       parts.push(`    "co": { $elemMatch: {\n${coConditions.join(",\n")}\n    } }`);
     }
-    if (templateId.trim()) parts.push(`    "_id": "${templateId.trim()}"`);
+    if (templateIds.length) parts.push(`    "template_id": ${formatTemplateId(templateIds)}`);
     parts.push(`    "ruleSets.${ruleSetName}": { $in: [${selectedKeys.map(k => `"${k}"`).join(", ")}] }`);
     if (customFilterOutside.trim()) parts.push(`    ${customFilterOutside.trim()}`);
     return parts.join(",\n");
@@ -2683,7 +3691,7 @@ ${buildFilter()}
 
   function handleCopy() {
     if (!query) return;
-    navigator.clipboard.writeText(query);
+    copyToClipboard(query);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
 
@@ -2694,7 +3702,7 @@ ${buildFilter()}
       const r = await executeDefaultQuery({
         ...connection,
         queryType: "delete-rule-set",
-        params: { cid: cid.trim(), ver: ver.trim(), templateId: templateId.trim(), ruleSetName, ruleKeys: selectedKeys, customFilterOutside: customFilterOutside.trim() }
+        params: { cid: cid.trim(), ver: ver.trim(), templateId: templateIds, ruleSetName, ruleKeys: selectedKeys, customFilterOutside: customFilterOutside.trim() }
       });
       setExecResult(r);
     } catch (e) { setExecError(e.message); }
@@ -2721,8 +3729,7 @@ ${buildFilter()}
           </div>
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional)</span></label>
-            <input type="text" value={templateId} onChange={e => setTemplateId(e.target.value)} placeholder="e.g. knd_tmpl_123"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-rose-400 focus:border-rose-400 outline-none" />
+            <TemplateIdPicker value={templateIds} onChange={setTemplateIds} accent="rose" />
           </div>
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">Rule Set</label>
@@ -2853,12 +3860,13 @@ ${buildFilter()}
 
 function AddChartMapQuery() {
   const { connection } = useConnection();
-  const [lib, setLib] = useState("clskldcmn");
-  const [cid, setCid] = useState("");
+  const [lib, setLib] = useState("clcmn");
+  const [cid, setCid] = useState("CaregiverDigitalSign");
   const [ver, setVer] = useState("1.0");
-  const [templateId, setTemplateId] = useState("");
-  const [chartMapKey, setChartMapKey] = useState("");
-  const [chartMapValue, setChartMapValue] = useState("");
+  const [templateIds, setTemplateIds] = useState([]);
+  const [chartMapKey, setChartMapKey] = useState("primary_clinician_co_sign_req");
+  const [chartMapValue, setChartMapValue] = useState("Approve_sign.pri_cli_co_sign_req");
+  const [customFilterOutside, setCustomFilterOutside] = useState("");
   const [copied, setCopied] = useState(false);
   const [execResult, setExecResult] = useState(null);
   const [execError, setExecError] = useState("");
@@ -2869,21 +3877,298 @@ function AddChartMapQuery() {
   const query = hasValid
     ? `db.knd_templates.updateMany(
   {
-${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())},\n` : ""}    "co": {
+${templateIds.length ? `    "template_id": ${formatTemplateId(templateIds)},\n` : ""}    "co": {
+      "$elemMatch": {
+        "lib": "${lib.trim()}",
+        "cid": "${cid.trim()}",
+        "ver": "${ver.trim()}",
+        "$or": [
+          { "chart_map.${chartMapKey.trim()}": { "$exists": false } },
+          { "chart_map.${chartMapKey.trim()}": { "$ne": "${chartMapValue.trim()}" } }
+        ]
+      }
+    }${customFilterOutside.trim() ? `,\n    ${customFilterOutside.trim()}` : ""}
+  },
+  {
+    "$set": {
+      "co.$[elem].chart_map.${chartMapKey.trim()}": "${chartMapValue.trim()}"
+    }
+  },
+  {
+    "arrayFilters": [
+      {
+        "elem.lib": "${lib.trim()}",
+        "elem.cid": "${cid.trim()}",
+        "elem.ver": "${ver.trim()}"
+      }
+    ]
+  }
+);`
+    : "";
+
+  async function handleExecute() {
+    if (!hasValid) return;
+    setExecLoading(true); setExecResult(null); setExecError("");
+    try {
+      const r = await executeDefaultQuery({
+        ...connection,
+        queryType: "add-chart-map",
+        params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateIds, chartMapKey: chartMapKey.trim(), chartMapValue: chartMapValue.trim(), customFilterOutside: customFilterOutside.trim() }
+      });
+      setExecResult(r);
+    } catch (e) { setExecError(e.message); }
+    finally { setExecLoading(false); }
+  }
+
+  function handleCopy() {
+    if (!query) return;
+    copyToClipboard(query);
+    setCopied(true); setTimeout(() => setCopied(false), 2000);
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+        <h3 className="text-sm font-semibold text-gray-800 mb-4 flex items-center gap-2">
+          <Zap className="w-4 h-4 text-orange-500" /> Add Chart Map ($set co.$[elem].chart_map.*)
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">lib</label>
+            <input type="text" value={lib} onChange={e => setLib(e.target.value)} placeholder="e.g. clcmn"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">cid</label>
+            <input type="text" value={cid} onChange={e => setCid(e.target.value)} placeholder="e.g. CaregiverDigitalSign"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">ver</label>
+            <input type="text" value={ver} onChange={e => setVer(e.target.value)} placeholder="e.g. 1.0"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional)</span></label>
+            <TemplateIdPicker value={templateIds} onChange={setTemplateIds} />
+          </div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">chart_map Key</label>
+            <input type="text" value={chartMapKey} onChange={e => setChartMapKey(e.target.value)} placeholder="e.g. primary_clinician_co_sign_req"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">chart_map Value</label>
+            <input type="text" value={chartMapValue} onChange={e => setChartMapValue(e.target.value)} placeholder="e.g. Approve_sign.pri_cli_co_sign_req"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+          </div>
+        </div>
+        <div>
+          <label className="block text-xs font-semibold text-gray-600 mb-1">Custom Filter (Outside co) <span className="font-normal text-gray-400">(optional)</span></label>
+          <input type="text" value={customFilterOutside} onChange={e => setCustomFilterOutside(e.target.value)}
+            placeholder='e.g. category: 1, status: "active"'
+            className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+          <p className="text-[10px] text-gray-400 mt-1">Root-level conditions (e.g., template category, status)</p>
+        </div>
+      </div>
+
+      {query && (
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-semibold text-gray-800">Generated Query</h3>
+            <div className="flex gap-2">
+              <button onClick={handleCopy}
+                className="flex items-center gap-1 px-3 py-1.5 text-xs bg-emerald-50 text-emerald-700 rounded-lg border border-emerald-200 hover:bg-emerald-100 transition-colors">
+                {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                {copied ? "Copied!" : "Copy"}
+              </button>
+              <button onClick={handleExecute} disabled={execLoading}
+                className="flex items-center gap-1 px-3 py-1.5 text-xs bg-violet-600 text-white rounded-lg border border-violet-600 hover:bg-violet-700 disabled:opacity-50 transition-colors">
+                <Terminal className="w-3 h-3" /> {execLoading ? "Running..." : "Execute"}
+              </button>
+            </div>
+          </div>
+          <div className="rounded-lg overflow-hidden border border-gray-200">
+            <pre className="p-4 bg-gray-900 text-emerald-300 text-xs overflow-auto max-h-[500px] whitespace-pre-wrap font-mono">
+              {query}
+            </pre>
+          </div>
+          <div className="mt-3"><ExecResult result={execResult} error={execError} loading={execLoading} /></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RemoveChartMapQuery() {
+  const { connection } = useConnection();
+  const [lib, setLib] = useState("clcmn");
+  const [cid, setCid] = useState("CaregiverDigitalSign");
+  const [ver, setVer] = useState("1.0");
+  const [templateIds, setTemplateIds] = useState([]);
+  const [chartMapKey, setChartMapKey] = useState("primary_clinician_co_sign_req");
+  const [chartMapValue, setChartMapValue] = useState("Approve_sign.pri_cli_co_sign_req");
+  const [copied, setCopied] = useState(false);
+  const [execResult, setExecResult] = useState(null);
+  const [execError, setExecError] = useState("");
+  const [execLoading, setExecLoading] = useState(false);
+
+  const hasValid = lib.trim() && cid.trim() && ver.trim() && chartMapKey.trim() && chartMapValue.trim();
+
+  const query = hasValid
+    ? `db.knd_templates.updateMany(
+  {
+${templateIds.length ? `    "template_id": ${formatTemplateId(templateIds)},\n` : ""}    "co": {
+      $elemMatch: {
+        lib: "${lib.trim()}",
+        cid: "${cid.trim()}",
+        ver: "${ver.trim()}",
+        "chart_map.${chartMapKey.trim()}": "${chartMapValue.trim()}"
+      }
+    }
+  },
+  {
+    $unset: {
+      "co.$[elem].chart_map.${chartMapKey.trim()}": ""
+    }
+  },
+  {
+    arrayFilters: [
+      {
+        "elem.lib": "${lib.trim()}",
+        "elem.cid": "${cid.trim()}",
+        "elem.ver": "${ver.trim()}",
+        "elem.chart_map.${chartMapKey.trim()}": "${chartMapValue.trim()}"
+      }
+    ]
+  }
+);`
+    : "";
+
+  async function handleExecute() {
+    if (!hasValid) return;
+    setExecLoading(true); setExecResult(null); setExecError("");
+    try {
+      const r = await executeDefaultQuery({
+        ...connection,
+        queryType: "remove-chart-map",
+        params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateIds, chartMapKey: chartMapKey.trim(), chartMapValue: chartMapValue.trim() }
+      });
+      setExecResult(r);
+    } catch (e) { setExecError(e.message); }
+    finally { setExecLoading(false); }
+  }
+
+  function handleCopy() {
+    if (!query) return;
+    copyToClipboard(query);
+    setCopied(true); setTimeout(() => setCopied(false), 2000);
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+        <h3 className="text-sm font-semibold text-gray-800 mb-4 flex items-center gap-2">
+          <Zap className="w-4 h-4 text-orange-500" /> Remove Chart Map ($unset co.$[elem].chart_map.*)
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">lib</label>
+            <input type="text" value={lib} onChange={e => setLib(e.target.value)} placeholder="e.g. clcmn"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">cid</label>
+            <input type="text" value={cid} onChange={e => setCid(e.target.value)} placeholder="e.g. CaregiverDigitalSign"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">ver</label>
+            <input type="text" value={ver} onChange={e => setVer(e.target.value)} placeholder="e.g. 1.0"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional)</span></label>
+            <TemplateIdPicker value={templateIds} onChange={setTemplateIds} />
+          </div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">chart_map Key</label>
+            <input type="text" value={chartMapKey} onChange={e => setChartMapKey(e.target.value)} placeholder="e.g. primary_clinician_co_sign_req"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">chart_map Value</label>
+            <input type="text" value={chartMapValue} onChange={e => setChartMapValue(e.target.value)} placeholder="e.g. Approve_sign.pri_cli_co_sign_req"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+          </div>
+        </div>
+      </div>
+
+      {query && (
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-semibold text-gray-800">Generated Query</h3>
+            <div className="flex gap-2">
+              <button onClick={handleCopy}
+                className="flex items-center gap-1 px-3 py-1.5 text-xs bg-emerald-50 text-emerald-700 rounded-lg border border-emerald-200 hover:bg-emerald-100 transition-colors">
+                {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                {copied ? "Copied!" : "Copy"}
+              </button>
+              <button onClick={handleExecute} disabled={execLoading}
+                className="flex items-center gap-1 px-3 py-1.5 text-xs bg-violet-600 text-white rounded-lg border border-violet-600 hover:bg-violet-700 disabled:opacity-50 transition-colors">
+                <Terminal className="w-3 h-3" /> {execLoading ? "Running..." : "Execute"}
+              </button>
+            </div>
+          </div>
+          <div className="rounded-lg overflow-hidden border border-gray-200">
+            <pre className="p-4 bg-gray-900 text-emerald-300 text-xs overflow-auto max-h-[500px] whitespace-pre-wrap font-mono">
+              {query}
+            </pre>
+          </div>
+          <div className="mt-3"><ExecResult result={execResult} error={execError} loading={execLoading} /></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AddMetaQuery() {
+  const { connection } = useConnection();
+  const [lib, setLib] = useState("clcmn");
+  const [cid, setCid] = useState("CaregiverDigitalSign");
+  const [ver, setVer] = useState("1.0");
+  const [templateIds, setTemplateIds] = useState([]);
+  const [metaKey, setMetaKey] = useState("primary_clinician_co_sign_req");
+  const [metaValue, setMetaValue] = useState("Approve_sign.pri_cli_co_sign_req");
+  const [copied, setCopied] = useState(false);
+  const [execResult, setExecResult] = useState(null);
+  const [execError, setExecError] = useState("");
+  const [execLoading, setExecLoading] = useState(false);
+
+  const hasValid = lib.trim() && cid.trim() && ver.trim() && metaKey.trim();
+
+  const query = hasValid
+    ? `db.knd_templates.updateMany(
+  {
+${templateIds.length ? `    "template_id": ${formatTemplateId(templateIds)},\n` : ""}    "co": {
       $elemMatch: {
         lib: "${lib.trim()}",
         cid: "${cid.trim()}",
         ver: "${ver.trim()}",
         $or: [
-          { "chart_map.${chartMapKey.trim()}": { $exists: false } },
-          { "chart_map.${chartMapKey.trim()}": { $ne: "${chartMapValue.trim()}" } }
+          { "_meta.${metaKey.trim()}": { $exists: false } },
+          { "_meta.${metaKey.trim()}": { $ne: "${metaValue.trim()}" } }
         ]
       }
     }
   },
   {
     $set: {
-      "co.$[elem].chart_map.${chartMapKey.trim()}": "${chartMapValue.trim()}"
+      "co.$[elem]._meta.${metaKey.trim()}": "${metaValue.trim()}"
     }
   },
   {
@@ -2904,8 +4189,8 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
     try {
       const r = await executeDefaultQuery({
         ...connection,
-        queryType: "add-chart-map",
-        params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateId.trim(), chartMapKey: chartMapKey.trim(), chartMapValue: chartMapValue.trim() }
+        queryType: "add-meta",
+        params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateIds, metaKey: metaKey.trim(), metaValue: metaValue.trim() }
       });
       setExecResult(r);
     } catch (e) { setExecError(e.message); }
@@ -2914,7 +4199,7 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
 
   function handleCopy() {
     if (!query) return;
-    navigator.clipboard.writeText(query);
+    copyToClipboard(query);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
 
@@ -2922,17 +4207,17 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
     <div className="space-y-5">
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
         <h3 className="text-sm font-semibold text-gray-800 mb-4 flex items-center gap-2">
-          <Zap className="w-4 h-4 text-orange-500" /> Add Chart Map ($set co.$[elem].chart_map.*)
+          <Zap className="w-4 h-4 text-orange-500" /> Add _meta ($set co.$[elem]._meta.*)
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">lib</label>
-            <input type="text" value={lib} onChange={e => setLib(e.target.value)} placeholder="e.g. clskldcmn"
+            <input type="text" value={lib} onChange={e => setLib(e.target.value)} placeholder="e.g. clcmn"
               className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
           </div>
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">cid</label>
-            <input type="text" value={cid} onChange={e => setCid(e.target.value)} placeholder="e.g. Prognosis"
+            <input type="text" value={cid} onChange={e => setCid(e.target.value)} placeholder="e.g. CaregiverDigitalSign"
               className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
           </div>
           <div>
@@ -2942,19 +4227,144 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
           </div>
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional)</span></label>
-            <input type="text" value={templateId} onChange={e => setTemplateId(e.target.value)} placeholder="e.g. knd_tmpl_123"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+            <TemplateIdPicker value={templateIds} onChange={setTemplateIds} />
           </div>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-semibold text-gray-600 mb-1">chart_map Key</label>
-            <input type="text" value={chartMapKey} onChange={e => setChartMapKey(e.target.value)} placeholder="e.g. Prognosis"
+            <label className="block text-xs font-semibold text-gray-600 mb-1">_meta Key</label>
+            <input type="text" value={metaKey} onChange={e => setMetaKey(e.target.value)} placeholder="e.g. primary_clinician_co_sign_req"
               className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-gray-600 mb-1">chart_map Value</label>
-            <input type="text" value={chartMapValue} onChange={e => setChartMapValue(e.target.value)} placeholder="e.g. prognosis"
+            <label className="block text-xs font-semibold text-gray-600 mb-1">_meta Value</label>
+            <input type="text" value={metaValue} onChange={e => setMetaValue(e.target.value)} placeholder="e.g. Approve_sign.pri_cli_co_sign_req"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+          </div>
+        </div>
+      </div>
+
+      {query && (
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-semibold text-gray-800">Generated Query</h3>
+            <div className="flex gap-2">
+              <button onClick={handleCopy}
+                className="flex items-center gap-1 px-3 py-1.5 text-xs bg-emerald-50 text-emerald-700 rounded-lg border border-emerald-200 hover:bg-emerald-100 transition-colors">
+                {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                {copied ? "Copied!" : "Copy"}
+              </button>
+              <button onClick={handleExecute} disabled={execLoading}
+                className="flex items-center gap-1 px-3 py-1.5 text-xs bg-violet-600 text-white rounded-lg border border-violet-600 hover:bg-violet-700 disabled:opacity-50 transition-colors">
+                <Terminal className="w-3 h-3" /> {execLoading ? "Running..." : "Execute"}
+              </button>
+            </div>
+          </div>
+          <div className="rounded-lg overflow-hidden border border-gray-200">
+            <pre className="p-4 bg-gray-900 text-emerald-300 text-xs overflow-auto max-h-[500px] whitespace-pre-wrap font-mono">
+              {query}
+            </pre>
+          </div>
+          <div className="mt-3"><ExecResult result={execResult} error={execError} loading={execLoading} /></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RemoveMetaQuery() {
+  const { connection } = useConnection();
+  const [lib, setLib] = useState("clcmn");
+  const [cid, setCid] = useState("CaregiverDigitalSign");
+  const [ver, setVer] = useState("1.0");
+  const [templateIds, setTemplateIds] = useState([]);
+  const [metaKey, setMetaKey] = useState("primary_clinician_co_sign_req");
+  const [copied, setCopied] = useState(false);
+  const [execResult, setExecResult] = useState(null);
+  const [execError, setExecError] = useState("");
+  const [execLoading, setExecLoading] = useState(false);
+
+  const hasValid = lib.trim() && cid.trim() && ver.trim() && metaKey.trim();
+
+  const query = hasValid
+    ? `db.knd_templates.updateMany(
+  {
+${templateIds.length ? `    "template_id": ${formatTemplateId(templateIds)},\n` : ""}    "co": {
+      $elemMatch: {
+        lib: "${lib.trim()}",
+        cid: "${cid.trim()}",
+        ver: "${ver.trim()}"
+      }
+    }
+  },
+  {
+    $unset: {
+      "co.$[elem].meta.${metaKey.trim()}": ""
+    }
+  },
+  {
+    arrayFilters: [
+      {
+        "elem.lib": "${lib.trim()}",
+        "elem.cid": "${cid.trim()}",
+        "elem.ver": "${ver.trim()}"
+      }
+    ]
+  }
+);`
+    : "";
+
+  async function handleExecute() {
+    if (!hasValid) return;
+    setExecLoading(true); setExecResult(null); setExecError("");
+    try {
+      const r = await executeDefaultQuery({
+        ...connection,
+        queryType: "remove-meta",
+        params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateIds, metaKey: metaKey.trim() }
+      });
+      setExecResult(r);
+    } catch (e) { setExecError(e.message); }
+    finally { setExecLoading(false); }
+  }
+
+  function handleCopy() {
+    if (!query) return;
+    copyToClipboard(query);
+    setCopied(true); setTimeout(() => setCopied(false), 2000);
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+        <h3 className="text-sm font-semibold text-gray-800 mb-4 flex items-center gap-2">
+          <Zap className="w-4 h-4 text-orange-500" /> Remove meta ($unset co.$[elem].meta.*)
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">lib</label>
+            <input type="text" value={lib} onChange={e => setLib(e.target.value)} placeholder="e.g. clcmn"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">cid</label>
+            <input type="text" value={cid} onChange={e => setCid(e.target.value)} placeholder="e.g. CaregiverDigitalSign"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">ver</label>
+            <input type="text" value={ver} onChange={e => setVer(e.target.value)} placeholder="e.g. 1.0"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional)</span></label>
+            <TemplateIdPicker value={templateIds} onChange={setTemplateIds} />
+          </div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-1 gap-4">
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">meta Key</label>
+            <input type="text" value={metaKey} onChange={e => setMetaKey(e.target.value)} placeholder="e.g. primary_clinician_co_sign_req"
               className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
           </div>
         </div>
@@ -2993,7 +4403,7 @@ function AddRtuQuery() {
   const [lib, setLib] = useState("clskldcmn");
   const [cid, setCid] = useState("");
   const [ver, setVer] = useState("1.0");
-  const [templateId, setTemplateId] = useState("");
+  const [templateIds, setTemplateIds] = useState([]);
   const [copied, setCopied] = useState(false);
   const [execResult, setExecResult] = useState(null);
   const [execError, setExecError] = useState("");
@@ -3004,7 +4414,7 @@ function AddRtuQuery() {
   const query = hasValid
     ? `db.knd_templates.updateMany(
   {
-${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())},\n` : ""}    "co": {
+${templateIds.length ? `    "template_id": ${formatTemplateId(templateIds)},\n` : ""}    "co": {
       $elemMatch: {
         lib: "${lib.trim()}",
         cid: "${cid.trim()}",
@@ -3036,7 +4446,7 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
       const r = await executeDefaultQuery({
         ...connection,
         queryType: "add-rtu",
-        params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateId.trim() }
+        params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateIds }
       });
       setExecResult(r);
     } catch (e) { setExecError(e.message); }
@@ -3045,7 +4455,7 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
 
   function handleCopy() {
     if (!query) return;
-    navigator.clipboard.writeText(query);
+    copyToClipboard(query);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
 
@@ -3073,8 +4483,7 @@ ${templateId.trim() ? `    "template_id": ${formatTemplateId(templateId.trim())}
           </div>
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">Template ID <span className="font-normal text-gray-400">(optional)</span></label>
-            <input type="text" value={templateId} onChange={e => setTemplateId(e.target.value)} placeholder="e.g. knd_tmpl_123"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-orange-400 focus:border-orange-400 outline-none" />
+            <TemplateIdPicker value={templateIds} onChange={setTemplateIds} />
           </div>
         </div>
       </div>

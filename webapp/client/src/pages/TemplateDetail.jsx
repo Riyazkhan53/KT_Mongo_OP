@@ -5,6 +5,7 @@ import { getTemplateDetail } from "../api";
 import LoadingSpinner from "../components/LoadingSpinner";
 import ErrorBanner from "../components/ErrorBanner";
 import { ArrowLeft, Copy, Check, Download } from "lucide-react";
+import { copyToClipboard } from "../utils/clipboard";
 
 export default function TemplateDetail() {
   const { id } = useParams();
@@ -33,7 +34,7 @@ export default function TemplateDetail() {
   }
 
   function handleCopy() {
-    navigator.clipboard.writeText(JSON.stringify(template, null, 2));
+    copyToClipboard(JSON.stringify(template, null, 2));
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }

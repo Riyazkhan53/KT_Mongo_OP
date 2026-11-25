@@ -1,5 +1,7 @@
 import React, { useState, useMemo } from "react";
 import { Copy, Check, ArrowRight, AlertCircle, CheckCircle, RotateCcw } from "lucide-react";
+import { copyToClipboard } from "../../utils/clipboard";
+import { escapeJsonItem, buildStringifiedOutput, getItemId } from "../../utils/jsonStringify";
 
 export default function JsonStringifier() {
   const [input, setInput] = useState("");
@@ -34,64 +36,31 @@ export default function JsonStringifier() {
   // Auto-prefill collectionKey from first item's "id" or "CollectionKey" field
   const autoId = useMemo(() => {
     if (!items.length) return "";
-    const first = items[0];
-    if (!first || typeof first !== "object" || Array.isArray(first)) return "";
-    return String(first.id || first.CollectionKey || first.collectionKey || "");
+    return getItemId(items[0]);
   }, [items]);
-
-  function escapeItem(item) {
-    const pretty = JSON.stringify(item, null, indent);
-    const eol = lineEnding === "\\r\\n" ? "\r\n" : "\n";
-    const lines = pretty.split("\n");
-    const rejoined = lines.join(eol === "\r\n" ? "\r\n" : "\n");
-    const escaped = JSON.stringify(rejoined);
-    return escaped.slice(1, -1);
-  }
 
   const escapedString = useMemo(() => {
     if (!parseResult.valid) return "";
-    if (items.length === 1) return escapeItem(items[0]);
-    return items.map(it => escapeItem(it)).join("\n");
+    return items.map(it => escapeJsonItem(it, indent, lineEnding)).join("\n");
   }, [parseResult, indent, lineEnding, items]);
-
-  function buildWrapperForItem(item, escaped) {
-    const key = wrapKey.trim();
-    const hasWrapper = key || useCollectionKey || useSubDocPath;
-    if (!hasWrapper) return `"${escaped}"`;
-
-    const obj = {};
-    if (useCollectionKey) {
-      const itemId = (item && typeof item === "object" && !Array.isArray(item)) ? String(item.id || item.CollectionKey || item.collectionKey || "") : "";
-      // Use the manual collectionKey only if user typed something different from autoId
-      const manualKey = collectionKey.trim();
-      const isManualOverride = manualKey && manualKey !== autoId;
-      obj.collectionKey = isManualOverride ? manualKey : (itemId || "");
-    }
-    if (key) {
-      obj[key] = "__ESCAPED_JSON_PLACEHOLDER__";
-    } else {
-      obj.jsonData = "__ESCAPED_JSON_PLACEHOLDER__";
-    }
-    if (useSubDocPath && subDocPathKey.trim()) {
-      obj.subDocPathParams = { [subDocPathKey.trim()]: subDocPathValue.trim() };
-    }
-    const raw = JSON.stringify(obj, null, indent);
-    return raw.replace('"__ESCAPED_JSON_PLACEHOLDER__"', `"${escaped}"`);
-  }
 
   const fullOutput = useMemo(() => {
     if (!escapedString || !items.length) return "";
-    if (items.length === 1) {
-      return buildWrapperForItem(items[0], escapeItem(items[0]));
-    }
-    // Multiple items → array of wrapper objects
-    const wrappers = items.map(item => buildWrapperForItem(item, escapeItem(item)));
-    // Format as JSON array
-    return `[\n${wrappers.map(w => w.split("\n").map(l => `  ${l}`).join("\n")).join(",\n")}\n]`;
-  }, [escapedString, wrapKey, useCollectionKey, collectionKey, autoId, useSubDocPath, subDocPathKey, subDocPathValue, indent, items]);
+    return buildStringifiedOutput(items, {
+      indent,
+      lineEnding,
+      wrapKey,
+      useCollectionKey,
+      collectionKey,
+      autoId,
+      useSubDocPath,
+      subDocPathKey,
+      subDocPathValue,
+    });
+  }, [escapedString, wrapKey, useCollectionKey, collectionKey, autoId, useSubDocPath, subDocPathKey, subDocPathValue, indent, lineEnding, items]);
 
   function copy(text, setter) {
-    navigator.clipboard.writeText(text);
+    copyToClipboard(text);
     setter(true);
     setTimeout(() => setter(false), 2000);
   }

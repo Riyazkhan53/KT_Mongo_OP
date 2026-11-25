@@ -5,11 +5,14 @@ import { useConnection } from "../../App";
 import { searchTemplatesByName, previewKndTemplate } from "../../api";
 import { DeleteSysFormsHardTab, DeleteOrgSysFormsHardTab } from "./SqlHardDeleteTabs";
 import { AddLobFormsTab } from "./SqlAddLobFormsTabs";
+import { copyToClipboard } from "../../utils/clipboard";
+import { saveSql } from "../../utils/saveSql";
 
 const CLASSIFICATION_OPTIONS = ["STANDARD", "ADMIN", "OTHER", "ASSESSMENT", "NULL"];
 
 const LOB_GROUPS = [
   { id: "homehealth", label: "HomeHealth", pattern: "homehealth%" },
+  { id: "homehealthpc", label: "HomeHealth.PC", pattern: "homehealth.pc%" },
   { id: "hospice", label: "Hospice", pattern: "hospice%" },
   { id: "palliative", label: "Palliative", pattern: "palliative%" },
 ];
@@ -470,15 +473,12 @@ function AddSysFormsTab() {
 
   function handleCopy() {
     if (!generatedSQL) return;
-    navigator.clipboard.writeText(generatedSQL);
+    copyToClipboard(generatedSQL);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
   function handleDownload() {
     if (!generatedSQL) return;
-    const blob = new Blob([generatedSQL], { type: "text/sql" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a"); a.href = url; a.download = "sys_forms_insert.sql"; a.click();
-    URL.revokeObjectURL(url);
+    saveSql(generatedSQL);
   }
 
   return (
@@ -815,15 +815,12 @@ function AddSysFormsWithIdTab() {
 
   function handleCopy() {
     if (!generatedSQL) return;
-    navigator.clipboard.writeText(generatedSQL);
+    copyToClipboard(generatedSQL);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
   function handleDownload() {
     if (!generatedSQL) return;
-    const blob = new Blob([generatedSQL], { type: 'text/sql' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url; a.download = 'sys_forms_insert_with_id.sql'; a.click();
-    URL.revokeObjectURL(url);
+    saveSql(generatedSQL);
   }
 
   return (
@@ -1049,15 +1046,12 @@ function LobFormsTab() {
 
   function handleCopy() {
     if (!generatedSQL) return;
-    navigator.clipboard.writeText(generatedSQL);
+    copyToClipboard(generatedSQL);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
   function handleDownload() {
     if (!generatedSQL) return;
-    const blob = new Blob([generatedSQL], { type: "text/sql" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a"); a.href = url; a.download = "lob_forms_insert.sql"; a.click();
-    URL.revokeObjectURL(url);
+    saveSql(generatedSQL);
   }
 
   const idCount = sysFormIds.split(/[\s,]+/).filter(Boolean).length;
@@ -1186,15 +1180,12 @@ COMMIT;`;
 
   function handleCopy() {
     if (!generatedSQL) return;
-    navigator.clipboard.writeText(generatedSQL);
+    copyToClipboard(generatedSQL);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
   function handleDownload() {
     if (!generatedSQL) return;
-    const blob = new Blob([generatedSQL], { type: "text/sql" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a"); a.href = url; a.download = "rename_sys_form.sql"; a.click();
-    URL.revokeObjectURL(url);
+    saveSql(generatedSQL);
   }
 
   return (
@@ -1317,15 +1308,12 @@ SET SQL_SAFE_UPDATES = 1;`;
 
   function handleCopy() {
     if (!generatedSQL) return;
-    navigator.clipboard.writeText(generatedSQL);
+    copyToClipboard(generatedSQL);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
   function handleDownload() {
     if (!generatedSQL) return;
-    const blob = new Blob([generatedSQL], { type: "text/sql" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a"); a.href = url; a.download = "delete_sys_forms.sql"; a.click();
-    URL.revokeObjectURL(url);
+    saveSql(generatedSQL);
   }
 
   return (
@@ -1448,15 +1436,12 @@ SET SQL_SAFE_UPDATES = 1;`;
 
   function handleCopy() {
     if (!generatedSQL) return;
-    navigator.clipboard.writeText(generatedSQL);
+    copyToClipboard(generatedSQL);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
   function handleDownload() {
     if (!generatedSQL) return;
-    const blob = new Blob([generatedSQL], { type: "text/sql" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a"); a.href = url; a.download = "delete_sys_form.sql"; a.click();
-    URL.revokeObjectURL(url);
+    saveSql(generatedSQL);
   }
 
   return (
@@ -1630,15 +1615,12 @@ SET SQL_SAFE_UPDATES = 1;`;
 
   function handleCopy() {
     if (!generatedSQL) return;
-    navigator.clipboard.writeText(generatedSQL);
+    copyToClipboard(generatedSQL);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
   function handleDownload() {
     if (!generatedSQL) return;
-    const blob = new Blob([generatedSQL], { type: "text/sql" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a"); a.href = url; a.download = "delete_org_forms.sql"; a.click();
-    URL.revokeObjectURL(url);
+    saveSql(generatedSQL);
   }
 
   return (
@@ -1956,15 +1938,12 @@ function AddSFCompleteTab() {
 
   function handleCopy() {
     if (!generatedSQL) return;
-    navigator.clipboard.writeText(generatedSQL);
+    copyToClipboard(generatedSQL);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
   function handleDownload() {
     if (!generatedSQL) return;
-    const blob = new Blob([generatedSQL], { type: "text/sql" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a"); a.href = url; a.download = "add_sf_complete.sql"; a.click();
-    URL.revokeObjectURL(url);
+    saveSql(generatedSQL);
   }
 
   return (
@@ -2399,7 +2378,7 @@ COMMIT;`
 
   function handleCopy() {
     if (!sql) return;
-    navigator.clipboard.writeText(sql);
+    copyToClipboard(sql);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }
@@ -2514,15 +2493,12 @@ SET SQL_SAFE_UPDATES = 1;`;
 
   function handleCopy() {
     if (!generatedSQL) return;
-    navigator.clipboard.writeText(generatedSQL);
+    copyToClipboard(generatedSQL);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
   function handleDownload() {
     if (!generatedSQL) return;
-    const blob = new Blob([generatedSQL], { type: 'text/sql' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url; a.download = 'hard_delete_sys_form_by_id.sql'; a.click();
-    URL.revokeObjectURL(url);
+    saveSql(generatedSQL);
   }
 
   return (

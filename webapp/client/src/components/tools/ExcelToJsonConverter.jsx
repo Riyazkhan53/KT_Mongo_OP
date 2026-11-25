@@ -1,5 +1,6 @@
 import React, { useState, useRef, useCallback } from "react";
 import { Upload, FileSpreadsheet, Copy, Download, Check, ChevronDown, Sheet, Loader2 } from "lucide-react";
+import { copyToClipboard } from "../../utils/clipboard";
 import { readGoogleSheet } from "../../api";
 import * as XLSX from "xlsx";
 
@@ -160,7 +161,7 @@ export default function ExcelToJsonConverter() {
   }
 
   function handleCopy() {
-    navigator.clipboard.writeText(jsonOutput);
+    copyToClipboard(jsonOutput);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import { useConnection } from "../App";
 import { exportToFiles, previewExportScript } from "../api";
 import LoadingSpinner from "../components/LoadingSpinner";
@@ -6,12 +6,24 @@ import ErrorBanner from "../components/ErrorBanner";
 import PresetManager from "../components/PresetManager";
 import usePresets from "../hooks/usePresets";
 import { FolderOutput, Play, Eye, CheckCircle, FileText, GitBranch, Copy, Check, ExternalLink } from "lucide-react";
+import { copyToClipboard } from "../utils/clipboard";
 
 const DEFAULT_OUTPUT_DIR =
-  "D:\\Riyaz\\Deployable_Assest_phx\\cdp\\database\\mongo\\DataCorrection\\HH_Forms";
+  "C:\\Users\\riyaz.khan\\Documents\\phx-deployable-assets\\cdp\\database\\mongo\\DataCorrection\\HH_Forms";
 
 const DEFAULT_BB_BASE =
   "https://bitbucket.org/kantime/phx-deployable-assets/src/production/cdp/database/mongo/DataCorrection/HH_Forms";
+
+function deriveBitbucketBase(outputDir) {
+  const marker = "phx-deployable-assets";
+  const idx = outputDir.toLowerCase().indexOf(marker.toLowerCase());
+  if (idx === -1) return DEFAULT_BB_BASE;
+  const relativePath = outputDir
+    .slice(idx + marker.length)
+    .replace(/^[\\/]+/, "")
+    .replace(/\\/g, "/");
+  return `https://bitbucket.org/kantime/${marker}/src/production/${relativePath}`.replace(/\/+$/, "");
+}
 
 export default function ExportFiles() {
   const { connection } = useConnection();
@@ -23,9 +35,10 @@ export default function ExportFiles() {
   const [previewLoading, setPreviewLoading] = useState(false);
   const [error, setError] = useState("");
   const [activePreset, setActivePreset] = useState(null);
-  const [bbBase, setBbBase] = useState(DEFAULT_BB_BASE);
   const [showBbPaths, setShowBbPaths] = useState(false);
   const [bbCopied, setBbCopied] = useState(false);
+
+  const bbBase = useMemo(() => deriveBitbucketBase(outputDir), [outputDir]);
 
   const { presets, presetNames, createPreset, deletePreset, renamePreset, overwritePreset, resetDefaults } = usePresets();
 
@@ -181,8 +194,8 @@ export default function ExportFiles() {
           <input
             type="text"
             value={bbBase}
-            onChange={e => setBbBase(e.target.value)}
-            className="w-full px-4 py-2 border border-gray-300 rounded-lg font-mono text-xs focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+            readOnly
+            className="w-full px-4 py-2 border border-gray-200 rounded-lg font-mono text-xs bg-gray-100 text-gray-600 outline-none cursor-default"
           />
         </div>
 
@@ -196,7 +209,7 @@ export default function ExportFiles() {
                 <span className="text-xs text-gray-500">{paths.length} paths generated</span>
                 <button
                   onClick={() => {
-                    navigator.clipboard.writeText(paths.join("\n"));
+                    copyToClipboard(paths.join("\n"));
                     setBbCopied(true);
                     setTimeout(() => setBbCopied(false), 2000);
                   }}

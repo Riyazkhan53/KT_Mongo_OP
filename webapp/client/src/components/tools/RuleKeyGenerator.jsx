@@ -3,6 +3,7 @@ import { extractRuleKeys } from "../../api";
 import LoadingSpinner from "../LoadingSpinner";
 import ErrorBanner from "../ErrorBanner";
 import { Key, Play, Upload, Pencil, Download, Copy, Check, ChevronDown, ChevronRight, Plus, Trash2, Save } from "lucide-react";
+import { copyToClipboard } from "../../utils/clipboard";
 
 const EVAL_OPERATORS = ["EQ", "NEQ", "DEQ", "AND", "OR", "GT", "GTE", "LT", "LTE", "IN", "NIN", "REGEX"];
 const LOGIC_OPERATORS = ["AND", "OR"];
@@ -196,7 +197,7 @@ export default function RuleKeyGenerator() {
   // ─── Export functions ────────────────────────────────────────────
   function handleCopyKeys() {
     if (!rules) return;
-    navigator.clipboard.writeText(Object.keys(rules).join("\n"));
+    copyToClipboard(Object.keys(rules).join("\n"));
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }
@@ -223,7 +224,7 @@ export default function RuleKeyGenerator() {
 
   function copyModifiedJson() {
     if (!rules) return;
-    navigator.clipboard.writeText(JSON.stringify(rules, null, 2));
+    copyToClipboard(JSON.stringify(rules, null, 2));
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }

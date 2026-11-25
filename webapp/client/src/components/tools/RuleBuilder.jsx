@@ -1,8 +1,10 @@
 import React, { useState, useMemo } from "react";
 import { Upload, Play, Copy, Check, Trash2, Plus, FileText, AlertTriangle, ChevronDown, ChevronRight, Pencil } from "lucide-react";
+import { copyToClipboard } from "../../utils/clipboard";
 import ErrorBanner from "../ErrorBanner";
 import { useConnection } from "../../App";
-import { fetchComponentDataByKeyspace, getTemplateDetail, mongoUpdateFields } from "../../api";
+import { fetchComponentDataByKeyspace, executePredefined } from "../../api";
+import PREDEFINED_QUERIES from "../../data/predefinedQueries";
 
 const EVAL_OPERATORS = ["EQ", "NEQ", "DEQ", "AND", "OR", "GT", "GTE", "LT", "LTE", "IN", "NIN", "REGEX"];
 const LOGIC_OPERATORS = ["AND", "OR"];
@@ -95,6 +97,53 @@ function buildRuleSetFromRules(rules) {
   };
 }
 
+export function buildRuleBuilderOperations(rules, { componentLib, componentName, componentVer, templateId, customFilter }) {
+  if (!rules || !Object.keys(rules).length) throw new Error("Generate at least one rule first.");
+  if (!componentLib.trim() || !componentName.trim() || !componentVer.trim()) {
+    throw new Error("Component library, name and version are required for the bulk filter.");
+  }
+
+  const scope = [];
+  if (templateId.trim()) {
+    const ids = templateId.split(/[,\n]+/).map(id => id.trim()).filter(Boolean);
+    if (!ids.length) throw new Error("Enter valid template IDs or leave the field empty for bulk matching.");
+    scope.push({ template_id: ids.length === 1 ? ids[0] : { $in: ids } });
+  }
+  if (customFilter.trim()) {
+    let parsed;
+    try {
+      parsed = JSON.parse(customFilter);
+    } catch (err) {
+      throw new Error(`Invalid custom filter JSON: ${err.message}`);
+    }
+    if (!parsed || Array.isArray(parsed) || typeof parsed !== "object") {
+      throw new Error("Custom filter must be a JSON object.");
+    }
+    scope.push(parsed);
+  }
+
+  const lib = componentLib.trim();
+  const cid = componentName.trim();
+  const ver = componentVer.trim().replace(/_/g, ".");
+  const ruleQuery = PREDEFINED_QUERIES.find(query => query.id === "add-rules");
+  const ruleSetQuery = PREDEFINED_QUERIES.find(query => query.id === "add-ruleset-submit");
+  const narrow = op => ({ ...op, filter: scope.length ? { $and: [op.filter, ...scope] } : op.filter });
+  const ruleOps = Object.entries(rules).map(([key, value]) => {
+    if (!key || key.includes(".") || key.includes(",") || key.startsWith("$")) throw new Error(`Invalid rule key: ${key}`);
+    return narrow(ruleQuery.buildOperations({ lib, cid, ver, rules: JSON.stringify({ [key]: value }) })[0]);
+  });
+  const submitKeys = buildRuleSetFromRules(rules).ruleSets.submit;
+  const ruleSetOps = submitKeys.length
+    ? ruleSetQuery.buildOperations({ cid, ver, initField: "", ruleKeys: submitKeys.join(",") })
+        .map(op => narrow({ ...op, filter: { $and: [op.filter, { co: { $elemMatch: { lib, cid, ver } } }] } }))
+    : [];
+  return { ruleOps, ruleSetOps, submitKeys };
+}
+
+function formatRuleBuilderQuery(operations, collection) {
+  return operations.map(op => `db.getCollection(${JSON.stringify(collection)}).updateMany(\n${JSON.stringify(op.filter, null, 2)},\n${JSON.stringify(op.update, null, 2)}\n);`).join("\n\n");
+}
+
 export default function RuleBuilder() {
   const { connection } = useConnection();
   const [inputJson, setInputJson] = useState("{}");
@@ -111,12 +160,11 @@ export default function RuleBuilder() {
   const [isLoadingByKeyspace, setIsLoadingByKeyspace] = useState(false);
   const [generatedRules, setGeneratedRules] = useState(null);
   const [templateId, setTemplateId] = useState("");
-  const [templatePreview, setTemplatePreview] = useState(null);
-  const [templateUpdatePayload, setTemplateUpdatePayload] = useState(null);
+  const [customFilter, setCustomFilter] = useState("");
   const [templateError, setTemplateError] = useState("");
   const [templateSuccess, setTemplateSuccess] = useState("");
-  const [isPreviewingTemplate, setIsPreviewingTemplate] = useState(false);
-  const [isApplyingTemplateUpdate, setIsApplyingTemplateUpdate] = useState(false);
+  const [applyingOperation, setApplyingOperation] = useState("");
+  const [copiedQuery, setCopiedQuery] = useState("");
   const [ruleAction, setRuleAction] = useState({
     print: { message: getDefaultSectionMessage(""), fieldInfo: "", printType: "error" }
   });
@@ -238,7 +286,7 @@ export default function RuleBuilder() {
   // Copy generated rules
   function handleCopyRule() {
     if (!generatedRules) return;
-    navigator.clipboard.writeText(formatRulesWithoutOuterBraces(generatedRules));
+    copyToClipboard(formatRulesWithoutOuterBraces(generatedRules));
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }
@@ -246,97 +294,50 @@ export default function RuleBuilder() {
   function handleCopyRuleSet() {
     if (!generatedRules) return;
     const generatedRuleSet = buildRuleSetFromRules(generatedRules);
-    navigator.clipboard.writeText(JSON.stringify(generatedRuleSet, null, 2));
+    copyToClipboard(JSON.stringify(generatedRuleSet, null, 2));
     setCopiedRuleSet(true);
     setTimeout(() => setCopiedRuleSet(false), 2000);
   }
 
-  async function handlePreviewTemplateUpdate() {
-    if (!generatedRules) {
-      setTemplateError("Generate rules first.");
-      return;
-    }
-    if (!templateId.trim()) {
-      setTemplateError("Template ID is required.");
-      return;
-    }
-
-    setTemplateError("");
-    setTemplateSuccess("");
-    setIsPreviewingTemplate(true);
+  const generatedOperations = useMemo(() => {
+    if (!generatedRules) return null;
     try {
-      const template = await getTemplateDetail(
-        templateId.trim(),
-        connection.uri,
-        connection.database,
-        connection.collection
-      );
-
-      const existingRules = template.rules && typeof template.rules === "object" ? template.rules : {};
-      const generatedRuleKeys = Object.keys(generatedRules);
-      const duplicateRuleKeys = generatedRuleKeys.filter(key => Object.prototype.hasOwnProperty.call(existingRules, key));
-
-      const generatedRuleSet = buildRuleSetFromRules(generatedRules);
-      const generatedSubmitKeys = generatedRuleSet.ruleSets.submit || [];
-      const existingSubmitKeys = Array.isArray(template.ruleSets?.submit) ? template.ruleSets.submit : [];
-      const duplicateRuleSetKeys = generatedSubmitKeys.filter(key => existingSubmitKeys.includes(key));
-
-      if (duplicateRuleKeys.length || duplicateRuleSetKeys.length) {
-        const parts = [];
-        if (duplicateRuleKeys.length) parts.push(`rules already contain: ${duplicateRuleKeys.join(", ")}`);
-        if (duplicateRuleSetKeys.length) parts.push(`ruleSets.submit already contain: ${duplicateRuleSetKeys.join(", ")}`);
-        throw new Error(parts.join(" | "));
-      }
-
-      const mergedRules = { ...existingRules, ...generatedRules };
-      const mergedSubmit = [...new Set([...existingSubmitKeys, ...generatedSubmitKeys])];
-      const mergedRuleSets = {
-        ...(template.ruleSets && typeof template.ruleSets === "object" ? template.ruleSets : {}),
-        submit: mergedSubmit
-      };
-
-      const updateFields = { rules: mergedRules, ruleSets: mergedRuleSets };
-      const preview = { ...template, ...updateFields };
-
-      setTemplateUpdatePayload(updateFields);
-      setTemplatePreview(preview);
+      return buildRuleBuilderOperations(generatedRules, { componentLib, componentName, componentVer, templateId, customFilter });
     } catch (err) {
-      setTemplatePreview(null);
-      setTemplateUpdatePayload(null);
-      setTemplateError(err.message || "Failed to preview template update.");
-    } finally {
-      setIsPreviewingTemplate(false);
+      return { error: err.message };
+    }
+  }, [generatedRules, componentLib, componentName, componentVer, templateId, customFilter]);
+
+  async function handleCopyQuery(kind, operations) {
+    try {
+      await copyToClipboard(formatRuleBuilderQuery(operations, connection.collection || "knd_templates"));
+      setCopiedQuery(kind);
+      setTimeout(() => setCopiedQuery(""), 2000);
+    } catch (err) {
+      setTemplateError(err.message || "Failed to copy query.");
     }
   }
 
-  async function handleApplyTemplateUpdate() {
-    if (!templateUpdatePayload || !templateId.trim()) {
-      setTemplateError("Preview update first before applying.");
-      return;
-    }
+  async function handleExecuteOperations(kind) {
+    if (!generatedOperations || generatedOperations.error || applyingOperation) return;
+    const { ruleOps, ruleSetOps } = generatedOperations;
+    const operations = kind === "rules" ? ruleOps : kind === "ruleset" ? ruleSetOps : [...ruleOps, ...ruleSetOps];
+    if (!operations.length) return;
+    const target = templateId.trim() || "all matching templates";
+    if (!window.confirm(`Execute ${kind === "both" ? "Add Rules and Add RuleSet" : kind === "rules" ? "Add Rules" : "Add RuleSet"} for ${target}? This will run ${operations.length} updateMany operation(s).`)) return;
 
     setTemplateError("");
     setTemplateSuccess("");
-    setIsApplyingTemplateUpdate(true);
+    setApplyingOperation(kind);
     try {
-      const result = await mongoUpdateFields({
-        uri: connection.uri,
-        database: connection.database,
-        collection: connection.collection,
-        filter: { template_id: templateId.trim() },
-        updateFields: templateUpdatePayload,
-        upsert: false
-      });
-
-      if (!result.matchedCount) {
-        throw new Error(`No template matched template_id ${templateId.trim()}.`);
-      }
-
-      setTemplateSuccess(`Template ${templateId.trim()} updated successfully.`);
+      const result = await executePredefined({ ...connection, operations });
+      const matched = result.results.reduce((sum, item) => sum + (item.matchedCount || 0), 0);
+      const modified = result.results.reduce((sum, item) => sum + (item.modifiedCount || 0), 0);
+      setTemplateSuccess(`${operations.length} operation(s) completed. Matched: ${matched}, modified: ${modified}. Counts are per operation and may include the same template more than once.`);
     } catch (err) {
-      setTemplateError(err.message || "Failed to update template.");
+      setTemplateError(`${err.message || "Failed to execute query."} Earlier operations may already have been applied.`);
     } finally {
-      setIsApplyingTemplateUpdate(false);
+      setApplyingOperation("");
     }
   }
 
@@ -457,10 +458,10 @@ export default function RuleBuilder() {
     setRuleNumber(1);
     setGeneratedRules(null);
     setTemplateId("");
-    setTemplatePreview(null);
-    setTemplateUpdatePayload(null);
+    setCustomFilter("");
     setTemplateError("");
     setTemplateSuccess("");
+    setCopiedQuery("");
     setRuleAction({ print: { message: "", fieldInfo: "", printType: "error" } });
     setEditingRuleKey(null);
     setEditRuleKeyDraft("");
@@ -1001,56 +1002,88 @@ export default function RuleBuilder() {
 
           {/* Update To Template */}
           {generatedRules && (
-            <div className="mt-6">
-              <h4 className="text-sm font-semibold text-gray-700 mb-3">Update To Template</h4>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="mt-6 space-y-4">
+              <h4 className="text-sm font-semibold text-gray-700">Add Rules & RuleSet — Bulk DC</h4>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Template IDs (optional, comma-separated)</label>
                 <input
                   type="text"
                   value={templateId}
                   onChange={e => {
                     setTemplateId(e.target.value);
-                    setTemplatePreview(null);
-                    setTemplateUpdatePayload(null);
                     setTemplateError("");
                     setTemplateSuccess("");
                   }}
-                  placeholder="Enter template_id (e.g. 100000017)"
-                  className="md:col-span-2 px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                  placeholder="e.g. 100000017, 100000018 — leave blank for all matching templates"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
                 />
-                <div className="flex gap-2">
-                  <button
-                    onClick={handlePreviewTemplateUpdate}
-                    disabled={isPreviewingTemplate || !templateId.trim()}
-                    className="flex-1 px-3 py-2 text-sm font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 transition-colors"
-                  >
-                    {isPreviewingTemplate ? "Previewing..." : "Preview"}
-                  </button>
-                  <button
-                    onClick={handleApplyTemplateUpdate}
-                    disabled={isApplyingTemplateUpdate || !templateUpdatePayload}
-                    className="flex-1 px-3 py-2 text-sm font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors"
-                  >
-                    {isApplyingTemplateUpdate ? "Updating..." : "Update"}
-                  </button>
-                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Additional custom filter (optional JSON object)</label>
+                <textarea
+                  value={customFilter}
+                  onChange={e => {
+                    setCustomFilter(e.target.value);
+                    setTemplateError("");
+                    setTemplateSuccess("");
+                  }}
+                  rows={3}
+                  placeholder='{ "care_type": "Home Health" }'
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-xs focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                />
+                <p className="text-xs text-gray-500 mt-1">
+                  Filters narrow the component match (lib: {componentLib}, cid: {componentName}, ver: {componentVer.replace(/_/g, ".")}). Leave template IDs blank to update all matching templates. Add RuleSet follows the default query: it excludes test templates and requires ruleSets to exist.
+                </p>
               </div>
 
+              {generatedOperations?.error && <ErrorBanner message={generatedOperations.error} />}
               {templateError && <ErrorBanner message={templateError} />}
               {templateSuccess && (
-                <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm px-3 py-2">
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm px-3 py-2">
                   {templateSuccess}
                 </div>
               )}
 
-              {templatePreview && (
-                <div className="mt-4 rounded-lg overflow-hidden border border-gray-200">
-                  <div className="px-4 py-2 bg-gray-50 border-b border-gray-200 text-xs font-semibold text-gray-600 uppercase">
-                    Preview: Template After Update
-                  </div>
-                  <pre className="p-4 bg-gray-900 text-emerald-300 text-xs overflow-auto max-h-96 whitespace-pre-wrap">
-                    {JSON.stringify(templatePreview, null, 2)}
-                  </pre>
-                </div>
+              {generatedOperations && !generatedOperations.error && (
+                <>
+                  {[
+                    { kind: "rules", label: "Add Rules", operations: generatedOperations.ruleOps },
+                    { kind: "ruleset", label: "Add RuleSet (submit)", operations: generatedOperations.ruleSetOps },
+                  ].map(({ kind, label, operations }) => (
+                    <div key={kind} className="rounded-lg overflow-hidden border border-gray-200">
+                      <div className="px-4 py-2 bg-gray-50 border-b border-gray-200 flex items-center justify-between gap-3">
+                        <span className="text-xs font-semibold text-gray-700">{label} — Query Output ({operations.length} updateMany operation{operations.length === 1 ? "" : "s"})</span>
+                        {operations.length > 0 && (
+                          <div className="flex gap-3">
+                            <button onClick={() => handleCopyQuery(kind, operations)} className="flex items-center gap-1 text-xs text-blue-700 hover:text-blue-800">
+                              {copiedQuery === kind ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                              {copiedQuery === kind ? "Copied" : "Copy Query"}
+                            </button>
+                            <button
+                              onClick={() => handleExecuteOperations(kind)}
+                              disabled={!!applyingOperation}
+                              className="flex items-center gap-1 text-xs text-emerald-700 hover:text-emerald-800 disabled:opacity-50"
+                            >
+                              <Play className="w-3.5 h-3.5" /> {applyingOperation === kind ? "Executing..." : "Execute"}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      <pre className="p-4 bg-gray-900 text-emerald-300 text-xs overflow-auto max-h-80 whitespace-pre-wrap">
+                        {operations.length ? formatRuleBuilderQuery(operations, connection.collection || "knd_templates") : "No rules with actions to add to ruleSets.submit."}
+                      </pre>
+                    </div>
+                  ))}
+                  {generatedOperations.ruleSetOps.length > 0 && (
+                    <button
+                      onClick={() => handleExecuteOperations("both")}
+                      disabled={!!applyingOperation}
+                      className="flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      <Play className="w-4 h-4" /> {applyingOperation === "both" ? "Executing..." : "Execute Both"}
+                    </button>
+                  )}
+                </>
               )}
             </div>
           )}
