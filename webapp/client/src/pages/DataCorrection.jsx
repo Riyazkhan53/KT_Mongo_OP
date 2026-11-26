@@ -107,6 +107,53 @@ function normalizeSettings(s) {
   return { ...DEFAULT_SETTINGS, ...s, agencies: agencies.length ? agencies : DEFAULT_AGENCIES };
 }
 
+// ─── UPDATE Chart: with vs without care period ──────────────────────────────
+// With a care period (subDocPathParams has a value): POST charts/{admitId}/{field}
+//   with the wrapper array as-is.
+// Without: POST charts/{admitId}/fields/{field} with a single { jsonData }.
+function resolveChartRequest(body) {
+  let parsed;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return { noCarePeriod: false, body };
+  }
+  const list = Array.isArray(parsed) ? parsed : [parsed];
+  const hasCarePeriod = list.some(
+    (w) => w && typeof w.subDocPathParams === "object" &&
+      Object.values(w.subDocPathParams || {}).some((v) => String(v ?? "").trim())
+  );
+  if (hasCarePeriod) return { noCarePeriod: false, body };
+  if (list.length !== 1 || typeof list[0]?.jsonData !== "string") {
+    throw new Error(
+      `Without a care period, UPDATE Chart sends a single { jsonData } object — the body has ${list.length} item${list.length === 1 ? "" : "s"}${list.length === 1 ? " without a jsonData string" : ""}. Add an EpisodeId (care period) or send one object.`
+    );
+  }
+  return { noCarePeriod: true, body: JSON.stringify({ jsonData: list[0].jsonData }, null, 4) };
+}
+
+// ─── Per-agency login storage ───────────────────────────────────────────────
+// Token + cookie are kept per agency/env/type in settings.credentials so
+// switching agency and back reuses the earlier login.
+function credKey(s) {
+  const env = s.env === "other" ? `other:${(s.envCustom || "").trim()}` : s.env;
+  return `${s.agency}|${env}|${s.type}`;
+}
+
+function storedCreds(s) {
+  return s.credentials?.[credKey(s)] || null;
+}
+
+// Returns credentials map with `s`'s current authToken/cookie recorded under its key
+function recordCreds(s) {
+  const credentials = { ...(s.credentials || {}) };
+  const authToken = (s.authToken || "").trim();
+  const cookie = (s.cookie || "").trim();
+  if (authToken || cookie) credentials[credKey(s)] = { authToken, cookie, savedAt: new Date().toISOString() };
+  else delete credentials[credKey(s)];
+  return credentials;
+}
+
 function orgPrefix(type) {
   return type === "test" ? "110" : type === "training" ? "220" : "";
 }
@@ -126,11 +173,12 @@ const CARDS = [
     path: "cdocp/v1/charts/{admitId}/{carePeriodId}/fields?n={field}",
     fields: [
       { key: "admitId", label: "Admit ID", placeholder: "15135" },
-      { key: "carePeriodId", label: "Care Period ID", placeholder: "6aaf87cb5b3cc68d7ed0b42d" },
+      // Optional — blank sends charts/{admitId}//fields?n=… (no care period)
+      { key: "carePeriodId", label: "Care Period ID (optional)", placeholder: "6aaf87cb5b3cc68d7ed0b42d", optional: true },
       { key: "field", label: "Field (n)", placeholder: "allergies" },
     ],
     bulkPlaceholder:
-      '[\n  "15135/6aaf87cb5b3cc68d7ed0b42d/allergies"\n]\n\nor\n\n[\n  { "admitId": "15135", "carePeriodId": "6aaf...", "field": "allergies" }\n]',
+      '[\n  "15135/6aaf87cb5b3cc68d7ed0b42d/allergies",\n  "15135//client_notes"\n]\n\nor\n\n[\n  { "admitId": "15135", "carePeriodId": "6aaf...", "field": "allergies" },\n  { "admitId": "15135", "field": "client_notes" }\n]\n\n(carePeriodId is optional)',
     color: "emerald",
   },
   {
@@ -139,6 +187,8 @@ const CARDS = [
     method: "POST",
     icon: Upload,
     path: "cdocp/v1/charts/{admitId}/{field}",
+    // Used when the body has no care period (no subDocPathParams value)
+    noCarePeriodPath: "cdocp/v1/charts/{admitId}/fields/{field}",
     fields: [
       { key: "admitId", label: "Admit ID", placeholder: "15135" },
       { key: "field", label: "Field name", placeholder: "allergies" },
@@ -163,7 +213,7 @@ const CARDS = [
     icon: Upload,
     path: "syncp/v1/knd/{id}/comps",
     placeholder: "Keyspace ID",
-    bulkPlaceholder: '[\n  { "k": "ID1.component_key", "d": { "CollectionKey": "ID1.component_key" } }\n]\n\nor\n\n[\n  { "collectionKey": "ID1.component_key", "jsonData": "{...}" }\n]',
+    bulkPlaceholder: '[\n  { "k": "ID1.component_key", "d": { "CollectionKey": "ID1.component_key" } }\n]\n\nor\n\n[\n  { "keyspace_id": "ID1", "d": { "CollectionKey": "ID1.component_key" } }\n]\n\nor\n\n[\n  { "collectionKey": "ID1.component_key", "jsonData": "{...}" }\n]',
     color: "amber",
   },
   {
@@ -288,9 +338,12 @@ function deriveParams(item, card) {
   const params = {};
   if (typeof item === "string" || typeof item === "number") {
     // "a/b/field" or "a/b/fields?n=field" shorthand — assign segments in order
+    // Empty segments are kept ("15135//client_notes" → no care period). With
+    // fewer segments than fields, optional fields are skipped ("15135/client_notes").
     const [pathPart, queryPart] = String(item).split("?");
-    const parts = pathPart.split("/").map((s) => s.trim()).filter(Boolean);
-    fields.forEach((f, i) => {
+    const parts = pathPart.replace(/^\/+|\/+$/g, "").split("/").map((s) => s.trim());
+    const targets = parts.length < fields.length ? fields.filter((f) => !f.optional) : fields;
+    targets.forEach((f, i) => {
       if (parts[i]) params[f.key] = parts[i];
     });
     if (queryPart) {
@@ -347,6 +400,86 @@ function parseBulkEntries(text, card) {
   } catch (err) {
     return { entries: [], error: `Invalid JSON: ${err.message}` };
   }
+}
+
+// ─── GET KND bulk: keyspace field picker + component extraction ─────────────
+const COMPONENT_PREVIEW_LIMIT = 50;
+
+// Keys (with string/number values) found across bulk input objects
+function bulkObjectKeys(entries) {
+  const keys = new Set();
+  for (const { item } of entries) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    for (const [k, v] of Object.entries(item)) {
+      if (typeof v === "string" || typeof v === "number") keys.add(k);
+    }
+  }
+  return [...keys];
+}
+
+// Chosen field if present in the input, else the first key containing "keyspace"
+function effectiveKndField(entries, chosen) {
+  const keys = bulkObjectKeys(entries);
+  if (chosen && keys.includes(chosen)) return { field: chosen, keys };
+  return { field: keys.find((k) => /keyspace/i.test(k)) || "", keys };
+}
+
+// Takes the keyspace ID from `field` of each object; skips null/empty, dedupes
+function resolveKndEntries(entries, field) {
+  if (!field) return { entries, skipped: 0, duplicates: 0 };
+  const seen = new Set();
+  const out = [];
+  let skipped = 0;
+  let duplicates = 0;
+  for (const e of entries) {
+    const raw = e.item && typeof e.item === "object" && !Array.isArray(e.item) ? e.item[field] : null;
+    const id = raw === null || raw === undefined ? "" : String(raw).trim();
+    if (!id) {
+      skipped++;
+      continue;
+    }
+    if (seen.has(id)) {
+      duplicates++;
+      continue;
+    }
+    seen.add(id);
+    out.push({ ...e, id, params: { ...e.params, id } });
+  }
+  return { entries: out, skipped, duplicates };
+}
+
+// dataSections entries of a GET KND response body that belong to `component`
+function matchComponentSections(body, component) {
+  if (typeof body === "string") {
+    try {
+      body = JSON.parse(body);
+    } catch {
+      return [];
+    }
+  }
+  const sections = body?.result?.dataSections || body?.dataSections || [];
+  return (Array.isArray(sections) ? sections : []).filter(
+    (s) =>
+      String(s?.k || "").split(".").includes(component) ||
+      String(s?.d?.CollectionKey || "").split(".").includes(component)
+  );
+}
+
+// From GET KND results, returns [{ keyspace_id, d }] for sections of `component`
+function extractComponentSections(results, component) {
+  const found = [];
+  const notFound = [];
+  const failed = [];
+  for (const r of results) {
+    if (!r.ok) {
+      failed.push(r.id);
+      continue;
+    }
+    const ds = r.sections || matchComponentSections(r.response, component).map((s) => s.d);
+    if (!ds.length) notFound.push(r.id);
+    for (const d of ds) found.push({ keyspace_id: r.id, d });
+  }
+  return { found, notFound, failed };
 }
 
 export function parseMetadataEntries(text) {
@@ -549,6 +682,8 @@ export default function DataCorrection() {
   const [cardModes, setCardModes] = useState({});
   const [cardJson, setCardJson] = useState({});
   const [kndEvent, setKndEvent] = useState("evt_sf_undo_accepted");
+  const [kndKeyField, setKndKeyField] = useState("");
+  const [kndComponent, setKndComponent] = useState("");
   const [bulkInputMode, setBulkInputMode] = useState({});
   const [rowEntries, setRowEntries] = useState({});
   const [rowBodyEditor, setRowBodyEditor] = useState(null); // { cardId, index }
@@ -621,9 +756,12 @@ export default function DataCorrection() {
       try {
         const res = await getDataCorrectionSettings();
         const s = normalizeSettings(res?.settings || {});
+        const c = storedCreds(s);
         setSettings(s);
-        if (s.authToken) setAuthToken(s.authToken);
-        if (s.cookie) setCookie(s.cookie);
+        const token = c ? c.authToken : s.authToken;
+        const ck = c ? c.cookie : s.cookie;
+        if (token) setAuthToken(token);
+        if (ck) setCookie(ck);
       } catch {
         // DB unavailable — keep local defaults
       }
@@ -639,8 +777,8 @@ export default function DataCorrection() {
       .replace("{baseUrl}", baseUrl);
   }
 
-  function buildPath(card, params) {
-    let p = resolvePath(card.path);
+  function buildPath(card, params, path = card.path) {
+    let p = resolvePath(path);
     for (const f of cardFields(card)) {
       p = p.replace(`{${f.key}}`, encodeURIComponent((params[f.key] || "").trim()));
     }
@@ -896,11 +1034,18 @@ export default function DataCorrection() {
   function cardBody(card, item, keyspaceId) {
     if (card.id === "fireKndEvent") return JSON.stringify({ event: kndEvent.trim(), data: null });
     let body;
-    if (card.id === "updateKnd" && typeof item?.k === "string") {
+    // { k, d } (GET KND section) or { keyspace_id, d } (GET KND component output)
+    const kndSection = card.id === "updateKnd" && item && typeof item === "object" &&
+      (typeof item.k === "string" || (item.keyspace_id && item.d !== undefined));
+    if (kndSection) {
+      const ck = item.d && typeof item.d === "object" ? item.d.CollectionKey || item.k : "";
+      if (item.d && typeof item.d === "object" && !Array.isArray(item.d) && !ck) {
+        throw new Error(`Entry ${item.keyspace_id || "?"}: d.CollectionKey is missing — can't tell which component to update.`);
+      }
       body = item.d && typeof item.d === "object" && !Array.isArray(item.d)
         ? buildStringifiedOutput([item.d], {
             indent, lineEnding, wrapKey: "jsonData", useCollectionKey: true,
-            collectionKey: item.d.CollectionKey || item.k, alwaysArray: true,
+            collectionKey: ck, alwaysArray: true,
           })
         : null;
     } else {
@@ -916,11 +1061,12 @@ export default function DataCorrection() {
     if (!entries.length) {
       return `${card.title}: no entries — add rows, paste a JSON array, or upload a file.`;
     }
+    const required = fields.filter((f) => !f.optional);
     const missingId = entries.filter((e) =>
-      fields.some((f) => !(e.params[f.key] || "").trim())
+      required.some((f) => !(e.params[f.key] || "").trim())
     ).length;
     if (missingId) {
-      return `${card.title}: ${missingId} ${missingId === 1 ? "entry is" : "entries are"} missing ${fields.map((f) => f.key).join(" / ")}.`;
+      return `${card.title}: ${missingId} ${missingId === 1 ? "entry is" : "entries are"} missing ${required.map((f) => f.key).join(" / ")}.`;
     }
     if (card.path.includes("{orgId}") && !orgId) {
       return `${card.title}: no Org ID for agency "${settings.agency}" — set it in Settings.`;
@@ -930,6 +1076,17 @@ export default function DataCorrection() {
       let missing;
       try {
         missing = entries.filter((e) => !cardBody(card, e.item, e.params.id));
+        if (card.id === "updateChart") {
+          for (const e of entries) {
+            const b = cardBody(card, e.item, e.params.id);
+            if (!b) continue;
+            try {
+              resolveChartRequest(b);
+            } catch (err) {
+              throw new Error(`${e.id || "entry"}: ${err.message}`);
+            }
+          }
+        }
       } catch (err) {
         return `${card.title}: ${err.message}`;
       }
@@ -942,24 +1099,36 @@ export default function DataCorrection() {
     return null;
   }
 
-  async function executeEntries(card, entries) {
+  async function executeEntries(card, entries, meta = {}) {
     const needsBody = BODY_METHODS.has(card.method);
-    setBulkRuns((prev) => ({ ...prev, [card.id]: { running: true, results: [] } }));
+    setBulkRuns((prev) => ({ ...prev, [card.id]: { ...meta, running: true, results: [] } }));
     const headers = buildHeaders();
     const results = [];
 
     for (const [index, entry] of entries.entries()) {
-      const body = needsBody ? cardBody(card, entry.item, entry.params.id) : null;
-      const fullUrl = `${baseUrl}/${buildPath(card, entry.params)}`;
+      let body = needsBody ? cardBody(card, entry.item, entry.params.id) : null;
+      let path = card.path;
+      if (card.id === "updateChart" && body) {
+        const r = resolveChartRequest(body); // validated in validateBulk
+        body = r.body;
+        if (r.noCarePeriod) path = card.noCarePeriodPath;
+      }
+      const fullUrl = `${baseUrl}/${buildPath(card, entry.params, path)}`;
       const start = Date.now();
       try {
         const res = await executePostmanRequest({ method: card.method, url: fullUrl, headers, body });
+        const ok = res.status >= 200 && res.status < 300;
+        // With a component filter, keep only that component's d (not the whole
+        // response) so large bulk runs don't exhaust browser memory.
+        const slim = meta.component && ok;
         results.push({
           id: entry.id,
-          ok: res.status >= 200 && res.status < 300,
+          ok,
           status: res.status,
           statusText: res.statusText,
-          response: res.body,
+          ...(slim
+            ? { sections: matchComponentSections(res.body, meta.component).map((s) => s.d) }
+            : { response: res.body }),
           timeMs: res.responseTimeMs ?? Date.now() - start,
           method: card.method,
           url: fullUrl,
@@ -967,12 +1136,12 @@ export default function DataCorrection() {
       } catch (err) {
         results.push({ id: entry.id, ok: false, error: err.message, timeMs: Date.now() - start, method: card.method, url: fullUrl });
       }
-      setBulkRuns((prev) => ({ ...prev, [card.id]: { running: true, results: [...results] } }));
+      setBulkRuns((prev) => ({ ...prev, [card.id]: { ...meta, running: true, results: [...results] } }));
       if (card.id === "fireKndEvent" && index < entries.length - 1) {
         await new Promise((resolve) => setTimeout(resolve, 200));
       }
     }
-    setBulkRuns((prev) => ({ ...prev, [card.id]: { running: false, results } }));
+    setBulkRuns((prev) => ({ ...prev, [card.id]: { ...meta, running: false, results } }));
     const okCount = results.filter((r) => r.ok).length;
     pushToast(
       okCount === results.length ? "success" : "error",
@@ -997,11 +1166,18 @@ export default function DataCorrection() {
   }
 
   async function runBulk(card) {
-    const { entries, error: parseErr } = parseBulkEntries(cardJson[card.id], card);
-    if (parseErr) {
-      setError(`${card.title}: ${parseErr}`);
-      pushToast("error", card.title, parseErr);
+    const parsed = parseBulkEntries(cardJson[card.id], card);
+    if (parsed.error) {
+      setError(`${card.title}: ${parsed.error}`);
+      pushToast("error", card.title, parsed.error);
       return;
+    }
+    let entries = parsed.entries;
+    let meta = {};
+    if (card.id === "getKnd") {
+      const { field } = effectiveKndField(entries, kndKeyField);
+      entries = resolveKndEntries(entries, field).entries;
+      meta = { component: kndComponent.trim() };
     }
     const err = validateBulk(card, entries);
     if (err) {
@@ -1010,7 +1186,17 @@ export default function DataCorrection() {
       return;
     }
     setError("");
-    await executeEntries(card, entries);
+    await executeEntries(card, entries, meta);
+  }
+
+  function downloadJson(data, filename) {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
   }
 
   async function runRows(card) {
@@ -1043,7 +1229,7 @@ export default function DataCorrection() {
     }
     const fields = cardFields(card);
     const params = cardParams[card.id] || {};
-    const missing = fields.filter((f) => !(params[f.key] || "").trim());
+    const missing = fields.filter((f) => !f.optional && !(params[f.key] || "").trim());
     if (missing.length) {
       setError(`${card.title}: enter ${missing.map((f) => f.label).join(", ")}.`);
       pushToast("error", card.title, `Enter ${missing.map((f) => f.label).join(", ")}.`);
@@ -1055,7 +1241,7 @@ export default function DataCorrection() {
       return;
     }
     const needsBody = BODY_METHODS.has(card.method);
-    const body = needsBody ? cardBody(card, null) : null;
+    let body = needsBody ? cardBody(card, null) : null;
     if (needsBody && !body) {
       const msg = bodyValidationError()
         ? `${card.title}: ${bodyValidationError()}`
@@ -1064,7 +1250,19 @@ export default function DataCorrection() {
       pushToast("error", card.title, msg);
       return;
     }
-    const fullUrl = `${baseUrl}/${buildPath(card, params)}`;
+    let path = card.path;
+    if (card.id === "updateChart") {
+      try {
+        const r = resolveChartRequest(body);
+        body = r.body;
+        if (r.noCarePeriod) path = card.noCarePeriodPath;
+      } catch (err) {
+        setError(`${card.title}: ${err.message}`);
+        pushToast("error", card.title, err.message);
+        return;
+      }
+    }
+    const fullUrl = `${baseUrl}/${buildPath(card, params, path)}`;
     setMethod(card.method);
     setUrl(fullUrl);
     setRunningCard(card.id);
@@ -1087,11 +1285,25 @@ export default function DataCorrection() {
     setError("");
   }
 
+  // Changing agency/env/type in Settings: stash the current draft login under
+  // the old key and load the saved login (or blank) for the new one.
+  function retargetDraft(d, patch) {
+    const credentials = recordCreds(d);
+    const next = { ...d, ...patch, credentials };
+    if (credKey(next) === credKey(d)) return next;
+    const c = credentials[credKey(next)];
+    return { ...next, authToken: c?.authToken || "", cookie: c?.cookie || "" };
+  }
+
+  function changeDraftTarget(patch) {
+    setDraft((d) => retargetDraft(d, patch));
+  }
+
   function openSettings() {
     setDraft({
       ...settings,
-      authToken: settings.authToken || authToken,
-      cookie: settings.cookie || cookie,
+      authToken: authToken || settings.authToken,
+      cookie: cookie || settings.cookie,
     });
     setNewAgency("");
     setNewAgencyOrgId("");
@@ -1103,11 +1315,12 @@ export default function DataCorrection() {
     setSavingSettings(true);
     setSettingsMsg("");
     try {
-      const res = await saveDataCorrectionSettings(draft);
-      const s = normalizeSettings(res?.settings || draft);
+      const payload = { ...draft, credentials: recordCreds(draft) };
+      const res = await saveDataCorrectionSettings(payload);
+      const s = normalizeSettings(res?.settings || payload);
       setSettings(s);
-      if (s.authToken) setAuthToken(s.authToken);
-      if (s.cookie) setCookie(s.cookie);
+      setAuthToken(s.authToken || "");
+      setCookie(s.cookie || "");
       setSettingsMsg("Saved to Riyaz_1682.");
       setTimeout(() => setSettingsOpen(false), 600);
     } catch (err) {
@@ -1120,8 +1333,7 @@ export default function DataCorrection() {
   function addAgency() {
     const v = newAgency.trim();
     if (!v) return;
-    setDraft((d) => ({
-      ...d,
+    setDraft((d) => retargetDraft(d, {
       agencies: [
         ...(d.agencies || []).filter((a) => a.name !== v),
         { name: v, orgId: newAgencyOrgId.trim() },
@@ -1135,11 +1347,10 @@ export default function DataCorrection() {
   function removeAgency(name) {
     setDraft((d) => {
       const agencies = (d.agencies || []).filter((a) => a.name !== name);
-      return {
-        ...d,
+      return retargetDraft(d, {
         agencies: agencies.length ? agencies : [{ name, orgId: "" }],
         agency: d.agency === name ? (agencies[0]?.name || name) : d.agency,
-      };
+      });
     });
   }
 
@@ -1717,11 +1928,12 @@ export default function DataCorrection() {
       if (cookieStr) setCookie(cookieStr);
       const next = {
         ...settings,
-        authToken: token || settings.authToken,
-        cookie: cookieStr || settings.cookie,
+        authToken: token || authToken,
+        cookie: cookieStr || cookie,
         loginUrl: loginUrl.trim(),
         loginBasic: loginBasic.trim(),
       };
+      next.credentials = recordCreds(next);
       setSettings(next);
       saveDataCorrectionSettings(next).catch(() => {});
       setLoginOpen(false);
@@ -1992,7 +2204,7 @@ export default function DataCorrection() {
                       type="text"
                       value={subDocPathValue}
                       onChange={(e) => setSubDocPathValue(e.target.value)}
-                      placeholder="Value"
+                      placeholder={expandedCardId === "updateChart" ? "Care period ID — blank uses charts/{admitId}/fields/{field}" : "Value"}
                       className="w-64 px-3 py-1.5 border border-gray-300 rounded-lg font-mono text-xs focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
                     />
                   </div>
@@ -2268,8 +2480,16 @@ export default function DataCorrection() {
         const filledRowCount = rows.filter(
           (r) => fields.some((f) => (r.params[f.key] || "").trim()) || (r.body || "").trim()
         ).length;
-        const entryCount = inputMode === "json" ? bulk.entries.length : filledRowCount;
+        const isKnd = card.id === "getKnd";
+        const kndField = isKnd ? effectiveKndField(bulk.entries, kndKeyField) : { field: "", keys: [] };
+        const kndResolved = isKnd ? resolveKndEntries(bulk.entries, kndField.field) : null;
+        const entryCount =
+          inputMode === "json" ? (kndResolved ? kndResolved.entries.length : bulk.entries.length) : filledRowCount;
         const run = bulkRuns[card.id];
+        const componentOut =
+          isKnd && run && !run.running && run.component
+            ? extractComponentSections(run.results, run.component)
+            : null;
         const running = runningCard === card.id || run?.running;
         const okCount = run?.results.filter((r) => r.ok).length ?? 0;
         return (
@@ -2467,6 +2687,44 @@ export default function DataCorrection() {
                               <AlertCircle className="w-3.5 h-3.5" /> {bulk.error}
                             </p>
                           )}
+                          {isKnd && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-gray-50 border border-gray-200 rounded-lg">
+                              <div>
+                                <label className="block text-xs font-semibold text-gray-600 mb-1">Keyspace ID field</label>
+                                <select
+                                  value={kndField.field}
+                                  onChange={(e) => setKndKeyField(e.target.value)}
+                                  disabled={!kndField.keys.length}
+                                  className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-xs bg-white disabled:bg-gray-100"
+                                >
+                                  {!kndField.keys.length && <option value="">— paste JSON objects to pick a field —</option>}
+                                  {kndField.keys.length > 0 && !kndField.field && <option value="">Select a field…</option>}
+                                  {kndField.keys.map((k) => (
+                                    <option key={k} value={k}>{k}</option>
+                                  ))}
+                                </select>
+                                {kndField.field && kndResolved && (
+                                  <p className="text-[11px] text-gray-500 mt-1">
+                                    {kndResolved.entries.length} unique ID{kndResolved.entries.length === 1 ? "" : "s"}
+                                    {kndResolved.skipped > 0 && ` · ${kndResolved.skipped} skipped (null/empty)`}
+                                    {kndResolved.duplicates > 0 && ` · ${kndResolved.duplicates} duplicate${kndResolved.duplicates === 1 ? "" : "s"} removed`}
+                                  </p>
+                                )}
+                              </div>
+                              <div>
+                                <label className="block text-xs font-semibold text-gray-600 mb-1">Specific component (optional)</label>
+                                <input
+                                  type="text"
+                                  value={kndComponent}
+                                  onChange={(e) => setKndComponent(e.target.value)}
+                                  placeholder="clskldcmn_PsychosocialProblems_1_0"
+                                  spellCheck={false}
+                                  className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-xs bg-white"
+                                />
+                                <p className="text-[11px] text-gray-500 mt-1">Output only {"{ keyspace_id, d }"} for this component.</p>
+                              </div>
+                            </div>
+                          )}
                         </>
                       ) : (
                         <div className="space-y-3">
@@ -2587,6 +2845,57 @@ export default function DataCorrection() {
               {/* Single-run response */}
               {mode === "single" && response && renderResponseCard(response)}
 
+              {/* GET KND — specific component output */}
+              {componentOut && (
+                <div className="bg-white rounded-xl border border-emerald-200 shadow-sm overflow-hidden">
+                  <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-emerald-200 bg-emerald-50 flex-wrap">
+                    <div>
+                      <h3 className="text-sm font-semibold text-gray-800">
+                        Component output: <span className="font-mono">{run.component}</span>
+                      </h3>
+                      <p className="text-xs text-gray-500 mt-0.5">
+                        <span className="text-emerald-600 font-medium">{componentOut.found.length} found</span>
+                        {componentOut.notFound.length > 0 && <span className="text-amber-600"> · {componentOut.notFound.length} without this component</span>}
+                        {componentOut.failed.length > 0 && <span className="text-red-500"> · {componentOut.failed.length} request{componentOut.failed.length === 1 ? "" : "s"} failed</span>}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <button
+                        onClick={() => copyValue(componentOut.found, "knd-component-out")}
+                        className="flex items-center gap-1 text-xs text-emerald-700 hover:text-emerald-900"
+                      >
+                        {copiedResultKey === "knd-component-out" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        {copiedResultKey === "knd-component-out" ? "Copied" : "Copy"}
+                      </button>
+                      <button
+                        onClick={() => downloadJson(componentOut.found, `${run.component}_output.json`)}
+                        className="flex items-center gap-1 text-xs text-emerald-700 hover:text-emerald-900"
+                      >
+                        <Download className="w-3.5 h-3.5" /> Download
+                      </button>
+                    </div>
+                  </div>
+                  {(componentOut.notFound.length > 0 || componentOut.failed.length > 0) && (
+                    <div className="px-5 py-2 text-[11px] text-gray-500 border-b border-gray-100 space-y-0.5">
+                      {componentOut.notFound.length > 0 && (
+                        <p className="break-all">No component: <span className="font-mono">{componentOut.notFound.join(", ")}</span></p>
+                      )}
+                      {componentOut.failed.length > 0 && (
+                        <p className="break-all">Failed: <span className="font-mono">{componentOut.failed.join(", ")}</span></p>
+                      )}
+                    </div>
+                  )}
+                  {componentOut.found.length > COMPONENT_PREVIEW_LIMIT && (
+                    <p className="px-5 py-2 text-[11px] text-amber-700 bg-amber-50 border-b border-amber-100">
+                      Showing first {COMPONENT_PREVIEW_LIMIT} of {componentOut.found.length} — use Copy or Download for the full output.
+                    </p>
+                  )}
+                  <pre className="bg-gray-900 text-gray-100 p-4 text-[11px] font-mono overflow-auto max-h-[480px] whitespace-pre-wrap break-all">
+                    {JSON.stringify(componentOut.found.slice(0, COMPONENT_PREVIEW_LIMIT), null, 2)}
+                  </pre>
+                </div>
+              )}
+
               {/* Results */}
               {run && run.results.length > 0 && (
                 <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
@@ -2648,7 +2957,9 @@ export default function DataCorrection() {
                             <div className="px-5 pb-3">
                               <pre className="bg-gray-900 text-gray-100 p-3 rounded-lg text-[11px] font-mono overflow-auto max-h-64 whitespace-pre-wrap break-all">
                                 {r.error ||
-                                  (typeof r.response === "object"
+                                  (r.sections
+                                    ? JSON.stringify(r.sections, null, 2)
+                                    : typeof r.response === "object"
                                     ? JSON.stringify(r.response, null, 2)
                                     : String(r.response ?? ""))}
                               </pre>
@@ -2661,8 +2972,8 @@ export default function DataCorrection() {
                 </div>
               )}
 
-              {/* Per-result response sections */}
-              {run && !run.running && run.results.length > 0 && (
+              {/* Per-result response sections — skipped when a component filter is set */}
+              {run && !run.running && !run.component && run.results.length > 0 && (
                 <div className="space-y-4">
                   <h3 className="text-sm font-semibold text-gray-800">
                     Responses <span className="text-gray-400 font-normal">({run.results.length})</span>
@@ -3011,7 +3322,7 @@ export default function DataCorrection() {
                 <div className="grid grid-cols-2 gap-2">
                   <select
                     value={draft.agency}
-                    onChange={(e) => setDraft((d) => ({ ...d, agency: e.target.value }))}
+                    onChange={(e) => changeDraftTarget({ agency: e.target.value })}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 outline-none bg-white"
                   >
                     {(draft.agencies || []).map((a) => (
@@ -3076,7 +3387,7 @@ export default function DataCorrection() {
                   <label className="block text-xs font-semibold text-gray-600 mb-1">Environment</label>
                   <select
                     value={draft.env}
-                    onChange={(e) => setDraft((d) => ({ ...d, env: e.target.value }))}
+                    onChange={(e) => changeDraftTarget({ env: e.target.value })}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 outline-none bg-white"
                   >
                     {ENVS.map((e) => (
@@ -3090,7 +3401,7 @@ export default function DataCorrection() {
                   <label className="block text-xs font-semibold text-gray-600 mb-1">Type</label>
                   <select
                     value={draft.type}
-                    onChange={(e) => setDraft((d) => ({ ...d, type: e.target.value }))}
+                    onChange={(e) => changeDraftTarget({ type: e.target.value })}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 outline-none bg-white"
                   >
                     {TYPES.map((t) => (
@@ -3108,7 +3419,7 @@ export default function DataCorrection() {
                   <input
                     type="text"
                     value={draft.envCustom}
-                    onChange={(e) => setDraft((d) => ({ ...d, envCustom: e.target.value }))}
+                    onChange={(e) => changeDraftTarget({ envCustom: e.target.value })}
                     placeholder="e.g. qa → smhsc.qa.kantimehealth.net"
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-xs focus:ring-2 focus:ring-emerald-500 outline-none"
                   />
