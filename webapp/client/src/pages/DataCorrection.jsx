@@ -42,6 +42,7 @@ import { markDuplicatesDeleted, DEFAULT_MATCH_FIELDS } from "../utils/dedupRecor
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 const BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
+const cardNeedsBody = (card) => BODY_METHODS.has(card.method) && !card.noBody;
 
 const BODY_MODES = [
   { id: "none", label: "None" },
@@ -213,7 +214,7 @@ const CARDS = [
     icon: Upload,
     path: "syncp/v1/knd/{id}/comps",
     placeholder: "Keyspace ID",
-    bulkPlaceholder: '[\n  { "k": "ID1.component_key", "d": { "CollectionKey": "ID1.component_key" } }\n]\n\nor\n\n[\n  { "keyspace_id": "ID1", "d": { "CollectionKey": "ID1.component_key" } }\n]\n\nor\n\n[\n  { "collectionKey": "ID1.component_key", "jsonData": "{...}" }\n]',
+    bulkPlaceholder: '[\n  { "id": "ID1", "d": { "CollectionKey": "ID1.component_key" } }\n]\n\nor\n\n[\n  { "k": "ID1.component_key", "d": { "CollectionKey": "ID1.component_key" } }\n]\n\nor\n\n[\n  { "keyspace_id": "ID1", "d": { "CollectionKey": "ID1.component_key" } }\n]\n\nor\n\n[\n  { "collectionKey": "ID1.component_key", "jsonData": "{...}" }\n]',
     color: "amber",
   },
   {
@@ -263,6 +264,61 @@ const CARDS = [
     placeholder: "Picklist name (e.g. dosageForm)",
     color: "amber",
   },
+  {
+    id: "setClientSign",
+    title: "Subform Template Client Sign",
+    method: "PUT",
+    icon: FilePenLine,
+    path: "ccp/v2/{orgId}/subforms-templates/{id}/enable-client-sign?enableClientSign={enableClientSign}",
+    placeholder: "Subform template ID",
+    bulkPlaceholder: '["100000152", "100000387"]\n\nor\n\n[{ "id": "100000152" }, { "id": "100000387" }]',
+    noBody: true,
+    color: "amber",
+  },
+  {
+    id: "extDepends",
+    title: "Add/Remove edeps (KND Template)",
+    method: "POST",
+    icon: FilePenLine,
+    path: "cdocp/v1/knd-templates/{id}/ext-depends",
+    removePath: "cdocp/v1/knd-templates/{id}/ext-depends/{res}",
+    fields: [
+      { key: "id", label: "Template ID", placeholder: "100000476" },
+      { key: "res", label: "Resource (res)", placeholder: "chart" },
+      { key: "data", label: "Data keys — comma-separated (Add only)", placeholder: "address,care_team,orders", optional: true },
+    ],
+    bulkPlaceholder:
+      'Remove:\n[\n  "100000476/chart",\n  "100000987/chart"\n]\n\nAdd:\n[\n  { "id": "100000476", "res": "chart", "data": "address,care_team,orders" },\n  { "id": "100000987", "res": "chart", "data": "meds,orders" }\n]',
+    noBody: true,
+    color: "amber",
+  },
+  {
+    id: "updateRule",
+    title: "UPDATE Rule (KND Template)",
+    method: "POST",
+    icon: FilePenLine,
+    path: "cdocp/v1/knd-templates/{id}/rules",
+    placeholder: "Template ID (e.g. 100000664)",
+    bulkPlaceholder:
+      '[\n  "100000664",\n  "100000987"\n]\n\nor\n\n[\n  { "id": "100000664", "body": { "ruleId": "com#X#rule1", "ruleDefination": { "eval": ["..."] } } }\n]',
+    color: "amber",
+  },
+  {
+    id: "updateRuleSet",
+    title: "UPDATE Rule Set (KND Template)",
+    method: "POST",
+    icon: ListFilter,
+    path: "cdocp/v1/knd-templates/{id}/rule-sets/{ruleSet}/rules",
+    fields: [
+      { key: "id", label: "Template ID", placeholder: "100000987" },
+      { key: "ruleSet", label: "Rule Set", placeholder: "submit" },
+      { key: "ruleId", label: "Rule ID", placeholder: "com#MedicationRecord#rule5EE" },
+    ],
+    bulkPlaceholder:
+      '[\n  "100000987/submit/com#MedicationRecord#rule5EE"\n]\n\nor\n\n[\n  { "id": "100000987", "ruleSet": "submit", "ruleId": "com#MedicationRecord#rule5EE" }\n]',
+    noBody: true,
+    color: "amber",
+  },
 ];
 
 const STORAGE_KEYS = {
@@ -300,7 +356,7 @@ function typeSuffix(type) {
 
 export function buildBaseUrl({ agency, env, envCustom, type, basePath }) {
   const a = (agency || "").trim() || "smhsc";
-  const host = `${a}${envSuffix({ env, envCustom })}${typeSuffix(type)}.kantimehealth.net`;
+  const host = `${a}${typeSuffix(type)}${envSuffix({ env, envCustom })}.kantimehealth.net`;
   const bp = `/${(basePath || "/phx/api").replace(/^\/+|\/+$/g, "")}`;
   return `https://${host}${bp}`;
 }
@@ -317,6 +373,10 @@ const FIELD_ALIASES = {
   admitId: ["admitId", "admit_id", "admit"],
   carePeriodId: ["carePeriodId", "care_period_id", "careperiod", "care_period", "episodeId", "episode_id"],
   field: ["field", "n", "name", "fieldName", "section", "sectionKey"],
+  res: ["res", "resource"],
+  data: ["data", "keys", "depends"],
+  ruleSet: ["ruleSet", "ruleSetName", "ruleset"],
+  ruleId: ["ruleId", "rule_id", "rule", "ruleKey"],
 };
 
 function cardFields(card) {
@@ -381,6 +441,35 @@ function deriveItemBody(item, sharedBody) {
   return sharedBody;
 }
 
+// ext-depends Add body: a per-entry "body"/"payload" wins; otherwise the body
+// is synthesized from the res + data params as { "res": "...", "data": "..." }.
+function extDependsBody(params, item) {
+  const custom =
+    item && typeof item === "object" && !Array.isArray(item)
+      ? item.body ?? item.payload
+      : undefined;
+  if (custom !== undefined && custom !== null) {
+    return typeof custom === "string" ? custom : JSON.stringify(custom);
+  }
+  const res = (params?.res || "").trim();
+  const data = (params?.data || "").trim();
+  return res && data ? JSON.stringify({ res, data }) : null;
+}
+
+// rule-sets/{name}/rules body: a per-entry "body"/"payload" wins; otherwise
+// synthesized from the ruleId param as { "ruleId": "..." }.
+function ruleSetBody(params, item) {
+  const custom =
+    item && typeof item === "object" && !Array.isArray(item)
+      ? item.body ?? item.payload
+      : undefined;
+  if (custom !== undefined && custom !== null) {
+    return typeof custom === "string" ? custom : JSON.stringify(custom);
+  }
+  const ruleId = (params?.ruleId || "").trim();
+  return ruleId ? JSON.stringify({ ruleId }) : null;
+}
+
 function parseBulkEntries(text, card) {
   const trimmed = (text || "").trim();
   if (!trimmed) return { entries: [], error: null };
@@ -418,10 +507,22 @@ function bulkObjectKeys(entries) {
 }
 
 // Chosen field if present in the input, else the first key containing "keyspace"
-function effectiveKndField(entries, chosen) {
-  const keys = bulkObjectKeys(entries);
+export function effectiveKndField(entries, chosen, requireChoice = false) {
+  const keys = bulkObjectKeys(entries).filter((k) => !requireChoice || !["jsonData", "body", "payload", "docs"].includes(k));
   if (chosen && keys.includes(chosen)) return { field: chosen, keys };
-  return { field: keys.find((k) => /keyspace/i.test(k)) || "", keys };
+  return { field: requireChoice && keys.length > 1 ? "" : keys.find((k) => /keyspace/i.test(k)) || (keys.length === 1 ? keys[0] : ""), keys };
+}
+
+export function resolveUpdateKndEntries(entries, field) {
+  return entries.map((entry, index) => {
+    const item = entry.item;
+    const value = field && item && typeof item === "object" && !Array.isArray(item)
+      ? item[field]
+      : entry.params.id || item?.d?.CollectionKey;
+    const id = value == null ? "" : String(value).trim().split(".")[0];
+    if (!id) throw new Error(`Entry ${index + 1}: ${field ? `"${field}" is empty or missing` : "keyspace ID is missing"}.`);
+    return { ...entry, id, params: { ...entry.params, id } };
+  });
 }
 
 // Takes the keyspace ID from `field` of each object; skips null/empty, dedupes
@@ -682,7 +783,10 @@ export default function DataCorrection() {
   const [cardModes, setCardModes] = useState({});
   const [cardJson, setCardJson] = useState({});
   const [kndEvent, setKndEvent] = useState("evt_sf_undo_accepted");
+  const [clientSignEnabled, setClientSignEnabled] = useState(false);
+  const [edepsAction, setEdepsAction] = useState("add");
   const [kndKeyField, setKndKeyField] = useState("");
+  const [updateKndKeyField, setUpdateKndKeyField] = useState("");
   const [kndComponent, setKndComponent] = useState("");
   const [bulkInputMode, setBulkInputMode] = useState({});
   const [rowEntries, setRowEntries] = useState({});
@@ -770,10 +874,12 @@ export default function DataCorrection() {
 
   const baseUrl = useMemo(() => buildBaseUrl(settings), [settings]);
   const orgId = useMemo(() => deriveOrgId(settings), [settings]);
+  const extDependsRemove = (card) => card.id === "extDepends" && edepsAction === "remove";
 
   function resolvePath(path) {
     return path
       .replace("{orgId}", encodeURIComponent(orgId))
+      .replace("{enableClientSign}", String(clientSignEnabled))
       .replace("{baseUrl}", baseUrl);
   }
 
@@ -905,7 +1011,7 @@ export default function DataCorrection() {
     return null;
   }
 
-  async function execute(overrideMethod, overrideUrl, overrideBody) {
+  async function execute(overrideMethod, overrideUrl, overrideBody, bodyRequired = true) {
     const m = overrideMethod || method;
     const u = (overrideUrl || url).trim();
     const body = overrideBody !== undefined ? overrideBody : effectiveBody;
@@ -917,7 +1023,7 @@ export default function DataCorrection() {
       pushToast("error", "Request not sent", "URL is required.");
       return;
     }
-    if (BODY_METHODS.has(m) && bodyMode !== "none" && !body) {
+    if (bodyRequired && BODY_METHODS.has(m) && bodyMode !== "none" && !body) {
       const msg = bodyValidationError() || "Request body is empty — paste JSON or switch the body mode to None.";
       setError(msg);
       pushToast("error", "Request not sent", msg);
@@ -1035,12 +1141,14 @@ export default function DataCorrection() {
     if (card.id === "fireKndEvent") return JSON.stringify({ event: kndEvent.trim(), data: null });
     let body;
     // { k, d } (GET KND section) or { keyspace_id, d } (GET KND component output)
-    const kndSection = card.id === "updateKnd" && item && typeof item === "object" &&
-      (typeof item.k === "string" || (item.keyspace_id && item.d !== undefined));
+    const kndSection = card.id === "updateKnd" && item && typeof item === "object" && !Array.isArray(item) && item.d !== undefined;
     if (kndSection) {
-      const ck = item.d && typeof item.d === "object" ? item.d.CollectionKey || item.k : "";
+      const ck = item.d && typeof item.d === "object" ? item.d.CollectionKey || item.collectionKey || item.k : "";
       if (item.d && typeof item.d === "object" && !Array.isArray(item.d) && !ck) {
-        throw new Error(`Entry ${item.keyspace_id || "?"}: d.CollectionKey is missing — can't tell which component to update.`);
+        throw new Error(`Entry ${keyspaceId || "?"}: d.CollectionKey is missing — can't tell which component to update.`);
+      }
+      if (typeof ck === "string" && ck.includes(".") && ck.split(".")[0] !== keyspaceId) {
+        throw new Error(`Entry ${keyspaceId}: selected keyspace ID does not match d.CollectionKey.`);
       }
       body = item.d && typeof item.d === "object" && !Array.isArray(item.d)
         ? buildStringifiedOutput([item.d], {
@@ -1068,10 +1176,16 @@ export default function DataCorrection() {
     if (missingId) {
       return `${card.title}: ${missingId} ${missingId === 1 ? "entry is" : "entries are"} missing ${required.map((f) => f.key).join(" / ")}.`;
     }
+    if (card.id === "extDepends" && edepsAction === "add") {
+      const noBody = entries.filter((e) => !extDependsBody(e.params, e.item)).length;
+      if (noBody) {
+        return `${card.title}: ${noBody} ${noBody === 1 ? "entry is" : "entries are"} missing data keys — res and data are required for Add (or include a "body" per entry).`;
+      }
+    }
     if (card.path.includes("{orgId}") && !orgId) {
       return `${card.title}: no Org ID for agency "${settings.agency}" — set it in Settings.`;
     }
-    const needsBody = BODY_METHODS.has(card.method);
+    const needsBody = cardNeedsBody(card);
     if (needsBody) {
       let missing;
       try {
@@ -1100,7 +1214,7 @@ export default function DataCorrection() {
   }
 
   async function executeEntries(card, entries, meta = {}) {
-    const needsBody = BODY_METHODS.has(card.method);
+    const needsBody = cardNeedsBody(card);
     setBulkRuns((prev) => ({ ...prev, [card.id]: { ...meta, running: true, results: [] } }));
     const headers = buildHeaders();
     const results = [];
@@ -1108,15 +1222,25 @@ export default function DataCorrection() {
     for (const [index, entry] of entries.entries()) {
       let body = needsBody ? cardBody(card, entry.item, entry.params.id) : null;
       let path = card.path;
+      let method = card.method;
       if (card.id === "updateChart" && body) {
         const r = resolveChartRequest(body); // validated in validateBulk
         body = r.body;
         if (r.noCarePeriod) path = card.noCarePeriodPath;
       }
+      if (card.id === "extDepends") {
+        if (extDependsRemove(card)) {
+          method = "DELETE";
+          path = card.removePath;
+        } else {
+          body = extDependsBody(entry.params, entry.item);
+        }
+      }
+      if (card.id === "updateRuleSet") body = ruleSetBody(entry.params, entry.item);
       const fullUrl = `${baseUrl}/${buildPath(card, entry.params, path)}`;
       const start = Date.now();
       try {
-        const res = await executePostmanRequest({ method: card.method, url: fullUrl, headers, body });
+        const res = await executePostmanRequest({ method, url: fullUrl, headers, body });
         const ok = res.status >= 200 && res.status < 300;
         // With a component filter, keep only that component's d (not the whole
         // response) so large bulk runs don't exhaust browser memory.
@@ -1130,11 +1254,11 @@ export default function DataCorrection() {
             ? { sections: matchComponentSections(res.body, meta.component).map((s) => s.d) }
             : { response: res.body }),
           timeMs: res.responseTimeMs ?? Date.now() - start,
-          method: card.method,
+          method,
           url: fullUrl,
         });
       } catch (err) {
-        results.push({ id: entry.id, ok: false, error: err.message, timeMs: Date.now() - start, method: card.method, url: fullUrl });
+        results.push({ id: entry.id, ok: false, error: err.message, timeMs: Date.now() - start, method, url: fullUrl });
       }
       setBulkRuns((prev) => ({ ...prev, [card.id]: { ...meta, running: true, results: [...results] } }));
       if (card.id === "fireKndEvent" && index < entries.length - 1) {
@@ -1178,6 +1302,21 @@ export default function DataCorrection() {
       const { field } = effectiveKndField(entries, kndKeyField);
       entries = resolveKndEntries(entries, field).entries;
       meta = { component: kndComponent.trim() };
+    } else if (card.id === "updateKnd") {
+      const { field, keys } = effectiveKndField(entries, updateKndKeyField, true);
+      if (keys.length > 1 && !field) {
+        const msg = "UPDATE KND: Choose the Keyspace ID field before sending.";
+        setError(msg);
+        pushToast("error", "Request not sent", msg);
+        return;
+      }
+      try {
+        entries = resolveUpdateKndEntries(entries, field);
+      } catch (err) {
+        setError(`UPDATE KND: ${err.message}`);
+        pushToast("error", "Request not sent", err.message);
+        return;
+      }
     }
     const err = validateBulk(card, entries);
     if (err) {
@@ -1240,7 +1379,7 @@ export default function DataCorrection() {
       pushToast("error", card.title, `No Org ID for agency "${settings.agency}".`);
       return;
     }
-    const needsBody = BODY_METHODS.has(card.method);
+    const needsBody = cardNeedsBody(card);
     let body = needsBody ? cardBody(card, null) : null;
     if (needsBody && !body) {
       const msg = bodyValidationError()
@@ -1251,6 +1390,7 @@ export default function DataCorrection() {
       return;
     }
     let path = card.path;
+    let method = card.method;
     if (card.id === "updateChart") {
       try {
         const r = resolveChartRequest(body);
@@ -1262,14 +1402,40 @@ export default function DataCorrection() {
         return;
       }
     }
+    if (card.id === "extDepends") {
+      if (extDependsRemove(card)) {
+        method = "DELETE";
+        path = card.removePath;
+      } else {
+        body = extDependsBody(params, null);
+        if (!body) {
+          const msg = `${card.title}: enter Data keys (comma-separated) for Add.`;
+          setError(msg);
+          pushToast("error", card.title, msg);
+          return;
+        }
+      }
+    }
+    if (card.id === "updateRuleSet") {
+      body = ruleSetBody(params, null);
+      if (!body) {
+        const msg = `${card.title}: enter a Rule ID.`;
+        setError(msg);
+        pushToast("error", card.title, msg);
+        return;
+      }
+    }
     const fullUrl = `${baseUrl}/${buildPath(card, params, path)}`;
-    setMethod(card.method);
+    setMethod(method);
     setUrl(fullUrl);
     setRunningCard(card.id);
-    execute(card.method, fullUrl, body);
+    execute(method, fullUrl, body, !card.noBody);
   }
 
   function resetCard(cardId) {
+    if (cardId === "updateKnd") setUpdateKndKeyField("");
+    if (cardId === "setClientSign") setClientSignEnabled(false);
+    if (cardId === "extDepends") setEdepsAction("add");
     setCardParams((p) => ({ ...p, [cardId]: {} }));
     setCardJson((p) => ({ ...p, [cardId]: "" }));
     setRowEntries((p) => ({ ...p, [cardId]: [{ params: {}, body: "", bodyInput: "" }] }));
@@ -2476,12 +2642,17 @@ export default function DataCorrection() {
         const bulk = parseBulkEntries(cardText, card);
         const inputMode = bulkInputMode[card.id] || "json";
         const rows = getRows(card.id);
-        const fields = cardFields(card);
+        const fields = card.id === "extDepends" && edepsAction === "remove"
+          ? cardFields(card).filter((f) => f.key !== "data")
+          : cardFields(card);
         const filledRowCount = rows.filter(
           (r) => fields.some((f) => (r.params[f.key] || "").trim()) || (r.body || "").trim()
         ).length;
         const isKnd = card.id === "getKnd";
         const kndField = isKnd ? effectiveKndField(bulk.entries, kndKeyField) : { field: "", keys: [] };
+        const updateKndField = card.id === "updateKnd"
+          ? effectiveKndField(bulk.entries, updateKndKeyField, true)
+          : { field: "", keys: [] };
         const kndResolved = isKnd ? resolveKndEntries(bulk.entries, kndField.field) : null;
         const entryCount =
           inputMode === "json" ? (kndResolved ? kndResolved.entries.length : bulk.entries.length) : filledRowCount;
@@ -2514,11 +2685,11 @@ export default function DataCorrection() {
                           isGet ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"
                         }`}
                       >
-                        {card.method}
+                        {extDependsRemove(card) ? "DELETE" : card.method}
                       </span>
                     </h2>
                     <p className="font-mono text-xs text-gray-500 mt-1 break-all">
-                      {baseUrl}/{resolvePath(card.path)}
+                      {baseUrl}/{resolvePath(extDependsRemove(card) ? card.removePath : card.path)}
                     </p>
                   </div>
                 </div>
@@ -2538,13 +2709,49 @@ export default function DataCorrection() {
                   />
                   <p className="text-xs text-gray-500">Sends {"{ event, data: null }"} using the Bearer token and kt_session_id cookie from Data Correction. Bulk requests are spaced 200 ms apart.</p>
                 </div>
-              ) : !isGet && (
+              ) : !isGet && !card.noBody && (
                 <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">
                   <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                   <span>
                     Body comes from the <strong>Request Body</strong> section on the main page unless bulk
                     entries include their own <code className="bg-amber-100 px-1 rounded">body</code>.
                   </span>
+                </div>
+              )}
+
+              {card.id === "setClientSign" && (
+                <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 space-y-2">
+                  <label className="block text-sm font-semibold text-gray-700" htmlFor="client-sign-enabled">Client sign</label>
+                  <select
+                    id="client-sign-enabled"
+                    value={String(clientSignEnabled)}
+                    onChange={(e) => setClientSignEnabled(e.target.value === "true")}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+                  >
+                    <option value="false">Disable (false)</option>
+                    <option value="true">Enable (true)</option>
+                  </select>
+                  <p className="text-xs text-gray-500">Uses the selected agency's Org ID and existing authorization. Sends a PUT with no request body.</p>
+                </div>
+              )}
+
+              {card.id === "extDepends" && (
+                <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 space-y-2">
+                  <label className="block text-sm font-semibold text-gray-700" htmlFor="edeps-action">Action</label>
+                  <select
+                    id="edeps-action"
+                    value={edepsAction}
+                    onChange={(e) => setEdepsAction(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+                  >
+                    <option value="add">Add — POST ext-depends {"{ res, data }"}</option>
+                    <option value="remove">Remove — DELETE ext-depends/{"{res}"}</option>
+                  </select>
+                  <p className="text-xs text-gray-500">
+                    {edepsAction === "add"
+                      ? 'Sends { "res": "<res>", "data": "<comma-separated keys>" } — e.g. res=chart, data=address,care_team,orders.'
+                      : "Sends DELETE with no request body — removes the whole res bucket (e.g. chart)."}
+                  </p>
                 </div>
               )}
 
@@ -2687,6 +2894,26 @@ export default function DataCorrection() {
                               <AlertCircle className="w-3.5 h-3.5" /> {bulk.error}
                             </p>
                           )}
+                          {card.id === "updateKnd" && !!bulk.entries.length && (
+                            <div className="p-3 bg-gray-50 border border-gray-200 rounded-lg">
+                              <label className="block text-xs font-semibold text-gray-600 mb-1">Keyspace ID field</label>
+                              {updateKndField.keys.length > 1 ? (
+                                <select
+                                  value={updateKndField.field}
+                                  onChange={(e) => setUpdateKndKeyField(e.target.value)}
+                                  className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-xs bg-white"
+                                >
+                                  <option value="">Select the field to use…</option>
+                                  {updateKndField.keys.map((k) => <option key={k} value={k}>{k}</option>)}
+                                </select>
+                              ) : (
+                                <p className="text-xs font-mono text-gray-700">
+                                  {updateKndField.field || "Using entry ID or d.CollectionKey"}
+                                </p>
+                              )}
+                              <p className="text-[11px] text-gray-500 mt-1">The selected value determines the KND URL; d.CollectionKey determines the component key in the body.</p>
+                            </div>
+                          )}
                           {isKnd && (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-gray-50 border border-gray-200 rounded-lg">
                               <div>
@@ -2772,7 +2999,7 @@ export default function DataCorrection() {
                                   />
                                 ))}
                               </div>
-                              {!isGet && card.id !== "fireKndEvent" && (
+                              {!isGet && !card.noBody && card.id !== "fireKndEvent" && (
                                 <div className="flex items-center gap-3">
                                   <button
                                     onClick={() => openRowBodyEditor(card.id, i)}

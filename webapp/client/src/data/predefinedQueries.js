@@ -318,6 +318,7 @@ const PREDEFINED_QUERIES = [
     description: "Add rule keys to ruleSets.submit array using $addToSet.",
     type: "updateMany",
     params: [
+      { key: "lib", label: "Component Library filter", default: "clcmn", placeholder: "clcmn" },
       { key: "cid", label: "Component CID filter", default: "Timesheet", placeholder: "Timesheet" },
       { key: "ver", label: "Component Version filter", default: "5.0", placeholder: "5.0" },
       { key: "initField", label: "Component init field filter (key=value, optional)", default: "FormType=eChart", placeholder: "FormType=eChart" },
@@ -326,7 +327,7 @@ const PREDEFINED_QUERIES = [
     buildOperations(p) {
       const filter = {
         isTest: { $ne: true },
-        co: { $elemMatch: { cid: p.cid, ver: p.ver } },
+        co: { $elemMatch: { lib: p.lib, cid: p.cid, ver: p.ver } },
         ruleSets: { $exists: true, $ne: null },
       };
       if (p.initField) {

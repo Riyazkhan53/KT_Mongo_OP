@@ -3041,11 +3041,12 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
     }
 
     if (queryType === "find-rule-set-templates") {
-      const { cid, ver, templateId, ruleSetName } = params;
+      const { lib, cid, ver, templateId, ruleSetName } = params;
       const filter = {};
       if (templateId) filter._id = templateId;
-      if (cid || ver) {
+      if (lib || cid || ver) {
         filter.co = { $elemMatch: {} };
+        if (lib) filter.co.$elemMatch.lib = lib;
         if (cid) filter.co.$elemMatch.cid = cid;
         if (ver) filter.co.$elemMatch.ver = ver;
       }
@@ -3055,11 +3056,12 @@ app.post("/api/mongo/execute-default-query", async (req, res) => {
     }
 
     if (queryType === "delete-rule-set") {
-      const { cid, ver, templateId, ruleSetName, ruleKeys, customFilterOutside } = params;
+      const { lib, cid, ver, templateId, ruleSetName, ruleKeys, customFilterOutside } = params;
       const filter = {};
       if (templateId) filter._id = templateId;
-      if (cid || ver) {
+      if (lib || cid || ver) {
         filter.co = { $elemMatch: {} };
+        if (lib) filter.co.$elemMatch.lib = lib;
         if (cid) filter.co.$elemMatch.cid = cid;
         if (ver) filter.co.$elemMatch.ver = ver;
       }

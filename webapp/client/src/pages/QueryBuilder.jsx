@@ -3405,7 +3405,7 @@ ${setEntries}
 
 function AddRuleSetQuery() {
   const { connection } = useConnection();
-  const [components, setComponents] = useState([{ cid: "", ver: "" }]);
+  const [components, setComponents] = useState([{ lib: "", cid: "", ver: "" }]);
   const [templateIds, setTemplateIds] = useState([]);
   const [customFilterInside, setCustomFilterInside] = useState("");
   const [customFilterOutside, setCustomFilterOutside] = useState("");
@@ -3420,7 +3420,7 @@ function AddRuleSetQuery() {
   function updateComponent(index, key, val) {
     setComponents(cs => cs.map((c, i) => i === index ? { ...c, [key]: val } : c));
   }
-  function addComponent() { setComponents(cs => [...cs, { cid: "", ver: "" }]); }
+  function addComponent() { setComponents(cs => [...cs, { lib: "", cid: "", ver: "" }]); }
   function removeComponent(index) { setComponents(cs => cs.length > 1 ? cs.filter((_, i) => i !== index) : cs); }
 
   const ruleKeys = ruleKeysRaw.split(/\n|,/).map(s => s.trim().replace(/^"|"$/g, "")).filter(Boolean);
@@ -3429,7 +3429,7 @@ function AddRuleSetQuery() {
   const coFilter = components.length === 1
     ? `{
       $elemMatch: {
-        cid: "${components[0].cid.trim()}",
+${components[0].lib.trim() ? `        lib: "${components[0].lib.trim()}",\n` : ""}        cid: "${components[0].cid.trim()}",
         ver: "${components[0].ver.trim()}"${customFilterInside.trim() ? `,\n        ${customFilterInside.trim()}` : ""}
       }
     }`
@@ -3437,7 +3437,7 @@ function AddRuleSetQuery() {
       "$all": [
 ${components.map(c => `        {
           "$elemMatch": {
-            "cid": "${c.cid.trim()}",
+${c.lib.trim() ? `            "lib": "${c.lib.trim()}",\n` : ""}            "cid": "${c.cid.trim()}",
             "ver": "${c.ver.trim()}"${customFilterInside.trim() ? `,\n            ${customFilterInside.trim()}` : ""}
           }
         }`).join(",\n")}
@@ -3475,7 +3475,7 @@ ${ruleKeysStr}
       const r = await executeDefaultQuery({
         ...connection,
         queryType: "add-rule-set",
-        params: { components: components.map(c => ({ cid: c.cid.trim(), ver: c.ver.trim() })), templateId: templateIds, ruleSetName, ruleKeys, excludeTest, customFilterOutside: customFilterOutside.trim() }
+        params: { components: components.map(c => ({ ...(c.lib.trim() ? { lib: c.lib.trim() } : {}), cid: c.cid.trim(), ver: c.ver.trim() })), templateId: templateIds, ruleSetName, ruleKeys, excludeTest, customFilterOutside: customFilterOutside.trim() }
       });
       setExecResult(r);
     } catch (e) { setExecError(e.message); }
@@ -3521,7 +3521,12 @@ ${ruleKeysStr}
             </div>
             <div className="space-y-3">
               {components.map((c, i) => (
-                <div key={i} className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end border border-gray-200 rounded-lg p-3 bg-gray-50">
+                <div key={i} className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end border border-gray-200 rounded-lg p-3 bg-gray-50">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 mb-1">lib <span className="font-normal text-gray-400">(optional)</span></label>
+                    <input type="text" value={c.lib} onChange={e => updateComponent(i, "lib", e.target.value)} placeholder="e.g. clcmn"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 outline-none bg-white" />
+                  </div>
                   <div>
                     <label className="block text-xs font-semibold text-gray-600 mb-1">cid</label>
                     <input type="text" value={c.cid} onChange={e => updateComponent(i, "cid", e.target.value)} placeholder="e.g. Timesheet"
@@ -3619,6 +3624,7 @@ ${ruleKeysStr}
 
 function DeleteRuleSetQuery() {
   const { connection } = useConnection();
+  const [lib, setLib] = useState("");
   const [cid, setCid] = useState("");
   const [ver, setVer] = useState("");
   const [templateIds, setTemplateIds] = useState([]);
@@ -3646,13 +3652,13 @@ function DeleteRuleSetQuery() {
   function clearAll() { setSelectedKeys([]); }
 
   async function handleFind() {
-    if (!cid.trim() && !ver.trim() && templateIds.length === 0) return;
+    if (!lib.trim() && !cid.trim() && !ver.trim() && templateIds.length === 0) return;
     setFindLoading(true); setFindError(""); setFoundTemplates(null);
     try {
       const r = await executeDefaultQuery({
         ...connection,
         queryType: "find-rule-set-templates",
-        params: { cid: cid.trim(), ver: ver.trim(), templateId: templateIds, ruleSetName }
+        params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateIds, ruleSetName }
       });
       setFoundTemplates(r.templates || []);
     } catch (e) { setFindError(e.message); }
@@ -3663,8 +3669,9 @@ function DeleteRuleSetQuery() {
 
   function buildFilter() {
     const parts = [];
-    if (cid.trim() || ver.trim() || customFilterInside.trim()) {
+    if (lib.trim() || cid.trim() || ver.trim() || customFilterInside.trim()) {
       const coConditions = [];
+      if (lib.trim()) coConditions.push(`        "lib": "${lib.trim()}"`);
       if (cid.trim()) coConditions.push(`        "cid": "${cid.trim()}"`);
       if (ver.trim()) coConditions.push(`        "ver": "${ver.trim()}"`);
       if (customFilterInside.trim()) coConditions.push(`        ${customFilterInside.trim()}`);
@@ -3702,7 +3709,7 @@ ${buildFilter()}
       const r = await executeDefaultQuery({
         ...connection,
         queryType: "delete-rule-set",
-        params: { cid: cid.trim(), ver: ver.trim(), templateId: templateIds, ruleSetName, ruleKeys: selectedKeys, customFilterOutside: customFilterOutside.trim() }
+        params: { lib: lib.trim(), cid: cid.trim(), ver: ver.trim(), templateId: templateIds, ruleSetName, ruleKeys: selectedKeys, customFilterOutside: customFilterOutside.trim() }
       });
       setExecResult(r);
     } catch (e) { setExecError(e.message); }
@@ -3716,7 +3723,12 @@ ${buildFilter()}
         <h3 className="text-sm font-semibold text-gray-800 mb-4 flex items-center gap-2">
           <Zap className="w-4 h-4 text-rose-500" /> Delete from Rule Set ($pull)
         </h3>
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">lib <span className="font-normal text-gray-400">(optional)</span></label>
+            <input type="text" value={lib} onChange={e => setLib(e.target.value)} placeholder="e.g. clcmn"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:ring-2 focus:ring-rose-400 focus:border-rose-400 outline-none" />
+          </div>
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">cid</label>
             <input type="text" value={cid} onChange={e => setCid(e.target.value)} placeholder="e.g. Timesheet"
