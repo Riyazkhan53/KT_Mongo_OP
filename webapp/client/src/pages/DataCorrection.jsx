@@ -290,6 +290,7 @@ const CARDS = [
     bulkPlaceholder:
       'Remove:\n[\n  "100000476/chart",\n  "100000987/chart"\n]\n\nAdd:\n[\n  { "id": "100000476", "res": "chart", "data": "address,care_team,orders" },\n  { "id": "100000987", "res": "chart", "data": "meds,orders" }\n]',
     noBody: true,
+    rawBodyOnly: true,
     color: "amber",
   },
   {
@@ -313,11 +314,12 @@ const CARDS = [
     fields: [
       { key: "id", label: "Template ID", placeholder: "100000987" },
       { key: "ruleSet", label: "Rule Set", placeholder: "submit" },
-      { key: "ruleId", label: "Rule ID", placeholder: "com#MedicationRecord#rule5EE" },
+      { key: "ruleId", label: "Rule ID (or paste body)", placeholder: "com#MedicationRecord#rule5EE", optional: true },
     ],
     bulkPlaceholder:
-      '[\n  "100000987/submit/com#MedicationRecord#rule5EE"\n]\n\nor\n\n[\n  { "id": "100000987", "ruleSet": "submit", "ruleId": "com#MedicationRecord#rule5EE" }\n]',
+      '[\n  "100000987/submit/com#MedicationRecord#rule5EE"\n]\n\nor\n\n[\n  { "id": "100000987", "ruleSet": "submit", "ruleId": "com#MedicationRecord#rule5EE" }\n]\n\nor use Request Body / per-entry "body"',
     noBody: true,
+    rawBodyOnly: true,
     color: "amber",
   },
 ];
@@ -442,9 +444,31 @@ function deriveItemBody(item, sharedBody) {
   return sharedBody;
 }
 
+// Tolerates JSON pasted with escaped quotes ({\"a\":1}) or as a quoted JSON
+// string ("{\"a\":1}") — returns clean JSON text, or null when it can't be
+// interpreted as JSON at all.
+function normalizeJsonText(text) {
+  const t = (text || "").trim();
+  if (!t) return null;
+  try {
+    const parsed = JSON.parse(t);
+    if (typeof parsed === "string" && /^[{[]/.test(parsed.trim())) return parsed.trim();
+    return t;
+  } catch {
+    const unescaped = t.replace(/\\"/g, '"');
+    try {
+      JSON.parse(unescaped);
+      return unescaped;
+    } catch {
+      return null;
+    }
+  }
+}
+
 // ext-depends Add body: a per-entry "body"/"payload" wins; otherwise the body
-// is synthesized from the res + data params as { "res": "...", "data": "..." }.
-function extDependsBody(params, item) {
+// is synthesized from the res + data params as { "res": "...", "data": "..." };
+// finally the shared Request Body (verbatim) is used when present.
+function extDependsBody(params, item, sharedBody) {
   const custom =
     item && typeof item === "object" && !Array.isArray(item)
       ? item.body ?? item.payload
@@ -454,12 +478,14 @@ function extDependsBody(params, item) {
   }
   const res = (params?.res || "").trim();
   const data = (params?.data || "").trim();
-  return res && data ? JSON.stringify({ res, data }) : null;
+  if (res && data) return JSON.stringify({ res, data });
+  return sharedBody || null;
 }
 
 // rule-sets/{name}/rules body: a per-entry "body"/"payload" wins; otherwise
-// synthesized from the ruleId param as { "ruleId": "..." }.
-function ruleSetBody(params, item) {
+// synthesized from the ruleId param as { "ruleId": "..." }; finally the shared
+// Request Body (verbatim) is used when present.
+function ruleSetBody(params, item, sharedBody) {
   const custom =
     item && typeof item === "object" && !Array.isArray(item)
       ? item.body ?? item.payload
@@ -468,7 +494,15 @@ function ruleSetBody(params, item) {
     return typeof custom === "string" ? custom : JSON.stringify(custom);
   }
   const ruleId = (params?.ruleId || "").trim();
-  return ruleId ? JSON.stringify({ ruleId }) : null;
+  if (ruleId) {
+    // A whole JSON body pasted into the Rule ID field — send it as-is
+    if (/^[{[]/.test(ruleId) || ruleId.startsWith("\\")) {
+      const normalized = normalizeJsonText(ruleId);
+      if (normalized) return normalized;
+    }
+    return JSON.stringify({ ruleId });
+  }
+  return sharedBody || null;
 }
 
 function parseBulkEntries(text, card) {
@@ -996,7 +1030,8 @@ export default function DataCorrection() {
   // goes through verbatim — never wrapped into { collectionKey, jsonData }.
   function cardSharedBody(card) {
     if (!card.rawBodyOnly) return effectiveBody;
-    return (bodyMode === "raw" ? rawBody : input).trim() || null;
+    const text = (bodyMode === "raw" ? rawBody : input).trim();
+    return text ? normalizeJsonText(text) || text : null;
   }
 
   // Diagnoses why the request body is empty — returns null when the body is usable.
@@ -1185,9 +1220,15 @@ export default function DataCorrection() {
       return `${card.title}: ${missingId} ${missingId === 1 ? "entry is" : "entries are"} missing ${required.map((f) => f.key).join(" / ")}.`;
     }
     if (card.id === "extDepends" && edepsAction === "add") {
-      const noBody = entries.filter((e) => !extDependsBody(e.params, e.item)).length;
+      const noBody = entries.filter((e) => !extDependsBody(e.params, e.item, cardSharedBody(card))).length;
       if (noBody) {
         return `${card.title}: ${noBody} ${noBody === 1 ? "entry is" : "entries are"} missing data keys — res and data are required for Add (or include a "body" per entry).`;
+      }
+    }
+    if (card.id === "updateRuleSet") {
+      const noBody = entries.filter((e) => !ruleSetBody(e.params, e.item, cardSharedBody(card))).length;
+      if (noBody) {
+        return `${card.title}: ${noBody} ${noBody === 1 ? "entry is" : "entries are"} missing a Rule ID — fill the ruleId field, include a "body" per entry, or paste the body JSON in Request Body.`;
       }
     }
     if (card.path.includes("{orgId}") && !orgId) {
@@ -1241,10 +1282,10 @@ export default function DataCorrection() {
           method = "DELETE";
           path = card.removePath;
         } else {
-          body = extDependsBody(entry.params, entry.item);
+          body = extDependsBody(entry.params, entry.item, cardSharedBody(card));
         }
       }
-      if (card.id === "updateRuleSet") body = ruleSetBody(entry.params, entry.item);
+      if (card.id === "updateRuleSet") body = ruleSetBody(entry.params, entry.item, cardSharedBody(card));
       const fullUrl = `${baseUrl}/${buildPath(card, entry.params, path)}`;
       const start = Date.now();
       try {
@@ -1415,9 +1456,9 @@ export default function DataCorrection() {
         method = "DELETE";
         path = card.removePath;
       } else {
-        body = extDependsBody(params, null);
+        body = extDependsBody(params, null, cardSharedBody(card));
         if (!body) {
-          const msg = `${card.title}: enter Data keys (comma-separated) for Add.`;
+          const msg = `${card.title}: enter Data keys (comma-separated) for Add, or paste the body JSON.`;
           setError(msg);
           pushToast("error", card.title, msg);
           return;
@@ -1425,9 +1466,9 @@ export default function DataCorrection() {
       }
     }
     if (card.id === "updateRuleSet") {
-      body = ruleSetBody(params, null);
+      body = ruleSetBody(params, null, cardSharedBody(card));
       if (!body) {
-        const msg = `${card.title}: enter a Rule ID.`;
+        const msg = `${card.title}: enter a Rule ID or paste the body JSON in Request Body.`;
         setError(msg);
         pushToast("error", card.title, msg);
         return;
