@@ -301,6 +301,7 @@ const CARDS = [
     placeholder: "Template ID (e.g. 100000664)",
     bulkPlaceholder:
       '[\n  "100000664",\n  "100000987"\n]\n\nor\n\n[\n  { "id": "100000664", "body": { "ruleId": "com#X#rule1", "ruleDefination": { "eval": ["..."] } } }\n]',
+    rawBodyOnly: true,
     color: "amber",
   },
   {
@@ -991,6 +992,13 @@ export default function DataCorrection() {
     return stringifiedBody || null;
   }, [bodyMode, rawBody, stringifiedBody]);
 
+  // For cards whose body is arbitrary JSON (e.g. UPDATE Rule), the pasted text
+  // goes through verbatim — never wrapped into { collectionKey, jsonData }.
+  function cardSharedBody(card) {
+    if (!card.rawBodyOnly) return effectiveBody;
+    return (bodyMode === "raw" ? rawBody : input).trim() || null;
+  }
+
   // Diagnoses why the request body is empty — returns null when the body is usable.
   function bodyValidationError() {
     if (bodyMode === "raw") {
@@ -1157,7 +1165,7 @@ export default function DataCorrection() {
           })
         : null;
     } else {
-      body = deriveItemBody(item, effectiveBody);
+      body = deriveItemBody(item, cardSharedBody(card));
     }
     return card.id === "updateKnd" && keyspaceId && body ? buildKndBulkBody(body, keyspaceId) : body;
   }
@@ -1436,6 +1444,7 @@ export default function DataCorrection() {
     if (cardId === "updateKnd") setUpdateKndKeyField("");
     if (cardId === "setClientSign") setClientSignEnabled(false);
     if (cardId === "extDepends") setEdepsAction("add");
+    if (CARDS.find((c) => c.id === cardId)?.rawBodyOnly) setBodyMode("raw");
     setCardParams((p) => ({ ...p, [cardId]: {} }));
     setCardJson((p) => ({ ...p, [cardId]: "" }));
     setRowEntries((p) => ({ ...p, [cardId]: [{ params: {}, body: "", bodyInput: "" }] }));
