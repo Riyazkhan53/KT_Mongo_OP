@@ -33,6 +33,7 @@ import ErrorBanner from "../components/ErrorBanner";
 import {
   executePostmanRequest,
   fireKndMetadataEvent,
+  ordUtilityDataCorrection,
   getDataCorrectionSettings,
   saveDataCorrectionSettings,
 } from "../api";
@@ -223,6 +224,22 @@ const CARDS = [
     method: "POST",
     icon: Upload,
     path: "cmply/v2/knd/{id}",
+    color: "amber",
+  },
+  {
+    id: "ordDateChange",
+    title: "Order Date Change",
+    method: "POST",
+    icon: Upload,
+    path: "cmply/v2/knd/{id}",
+    color: "amber",
+  },
+  {
+    id: "ordNameChange",
+    title: "Order Name Change",
+    method: "POST",
+    icon: Upload,
+    path: "cmply/v1/ord/utility/data-corrections",
     color: "amber",
   },
   {
@@ -618,6 +635,292 @@ function extractComponentSections(results, component) {
   return { found, notFound, failed };
 }
 
+// ─── Patient name / ID correction (KND component data) ──────────────────────
+const PATIENT_TS_BUMP_MS = 1500;
+
+// A component ts as epoch ms, read the way syncp's stale-write guard reads it
+// (cdocpuxsvc core/knd-ts.js kndTsMs): a whole number > 0; below 1e11 is seconds.
+function kndTsMs(ts) {
+  let n = 0;
+  if (typeof ts === "number") n = Number.isFinite(ts) ? Math.trunc(ts) : 0;
+  else if (typeof ts === "string" && /^\s*[+-]?\d+\s*$/.test(ts)) n = parseInt(ts, 10);
+  if (!(n > 0)) return 0;
+  return n < 100000000000 ? n * 1000 : n;
+}
+
+// Same as cdocpuxsvc src/utils formatName, which the components use for patient names
+function formatPatientName(lName, fName, identifier) {
+  if (identifier) return `${lName || ""}, ${fName || ""} (${identifier || ""})`;
+  return `${lName || ""}, ${fName || ""}`;
+}
+
+// How each component stores the patient in vmState (the saved component data `d`), taken from
+// its kndcreate/kndupdate in cdocpuxsvc frontend/src/components/<lib>/<cid>/<ver>/index.js.
+// Kinds: first | last | pid | full = "Last, First (Id)" | noid = "Last, First" | nospace = "Last,First".
+// An empty list = the component saves no patient name or ID (it keeps them only in vmEffects,
+// which is rebuilt from the chart every time the form opens).
+// Nested whole-profile copies (e.g. RcdPatientInfo.profile, PatientServices.profile) are handled by
+// the generic profile-object rule in applyPatientFields.
+const NAME_ID = (prefix = "") => [[`${prefix}firstName`, "first"], [`${prefix}lastName`, "last"], [`${prefix}patientId`, "pid"]];
+export const PATIENT_FIELD_MAP = {
+  clcmn_DocBasicInfo_1_0: [["clientInfo.patientId", "pid"]],
+  clcmn_DocHeader_1_0: NAME_ID("patient."),
+  clcmn_DocHeader_2_0: NAME_ID("patient."),
+  clcmn_DocHeader_2_1: [["patientName", "full"]],
+  clcmn_DocHeader_2_2: NAME_ID("patient."),
+  clcmn_DocHeader_2_3: [["first_name", "first"], ["last_name", "last"], ["patient_id", "pid"]],
+  clcmn_DocHeader_2_4: [["patientName", "full"]],
+  clcmn_IntakePatientInfo_1_0: [],
+  clcmn_KNDAuthFormClientInfo_1_0: [["clientFirstName", "first"], ["clientLastName", "last"], ["patientId", "pid"]],
+  clcmn_PatientIdentification_1_0: [],
+  clcmn_PatientSign_1_0: [],
+  clcmn_PatientSign_2_0: [],
+  clcmn_RcdPatientInfo_1_0: NAME_ID("profile."),
+  clcmn_Timesheet_1_0: [["name", "full"], ["patientId", "pid"]],
+  clhosmed_BereavementContactByPhone_1_0: [["name", "full"], ["patientId", "pid"]],
+  clhosmed_BereavementContactByVisit_1_0: [["name", "full"], ["patientId", "pid"]],
+  clhosmed_BereavementEvent_1_0: [["name", "full"], ["patientId", "pid"]],
+  clhosmed_BereavementMailer_1_0: [["name", "full"], ["patientId", "pid"]],
+  clhosmed_IDTGoalsInterventions_3_0: NAME_ID("_profile."),
+  clhosmed_LevelofCareOrder_1_0: [["patientName", "full"]],
+  clhosmed_PatientInformation_1_0: NAME_ID(),
+  clhosmed_PatientInformation_2_0: NAME_ID(),
+  clhosmed_PatientServices_1_0: [["patientName", "full"], ...NAME_ID("profile.")],
+  clhosmed_Timesheet_1_0: [["name", "full"], ["patientId", "pid"]],
+  clhosmed_VerbalCTI_1_0: [["firstName", "first"], ["lastName", "last"], ["patientid", "pid"]],
+  clpal_LabTests_1_0: [],
+  clpal_POCPatientInfo_1_0: [["patient_firstName", "first"], ["patient_lastName", "last"], ["patinetId", "pid"]],
+  clpal_PatientInfo_1_0: [["firstName", "first"], ["lastName", "last"], ["_patientId", "pid"]],
+  clskldcmn_AdditionalInformation_6_0: [],
+  clskldcmn_AllergyRecord_1_0: [["patient.name", "full"]],
+  clskldcmn_AssessmentAtHome_1_0: [],
+  clskldcmn_ClinicianIDTComment_2_0: NAME_ID(),
+  clskldcmn_DiagnosisRecord_1_0: [["patient.name", "full"]],
+  clskldcmn_DigitalSignature_1_0: [],
+  clskldcmn_DigitalSignature_3_0: [],
+  clskldcmn_DigitalSignature_4_0: [],
+  clskldcmn_EducationProvided_1_0: [],
+  clskldcmn_EmergencyContact_2_0: [["patientName", "full"]],
+  clskldcmn_HealthCareSignature_1_0: [],
+  clskldcmn_HealthCareSignature_2_0: [],
+  clskldcmn_HealthCareSignature_3_0: [],
+  clskldcmn_HealthCareSignature_4_0: [],
+  clskldcmn_HealthCareSignature_5_0: [],
+  clskldcmn_Instructions_13_0: NAME_ID(),
+  clskldcmn_Instructions_14_0: [],
+  clskldcmn_Instructions_15_0: [],
+  clskldcmn_Instructions_16_0: [],
+  clskldcmn_Instructions_17_0: [["clientName", "full"]],
+  clskldcmn_InsuranceAttestation_1_0: [],
+  clskldcmn_IntakeVisitPlan_1_0: [["patientName", "full"]],
+  clskldcmn_LabOrders_1_0: [],
+  clskldcmn_MCodes_1_0: [["mcodes.m0020", "pid"], ["mcodes.m0040.firstName", "first"], ["mcodes.m0040.lastName", "last"]],
+  clskldcmn_MedicalRecordsConsent_1_0: [],
+  clskldcmn_MedicationAdministrationRecord_1_0: [],
+  clskldcmn_MedicationAdministrationRecord_2_0: [],
+  clskldcmn_MedicationRecord_1_0: [["patient.name", "noid"], ["patient.patientId", "pid"]],
+  clskldcmn_MedicationRecord_2_0: [["patient.name", "noid"], ["patient.patientId", "pid"]],
+  clskldcmn_MedicationTeaching_2_0: [["patient.name", "noid"], ["patient.patientId", "pid"]],
+  clskldcmn_MultiPhysicianInfo_1_0: [],
+  clskldcmn_OrderBasicInfo_1_0: [["clientName", "nospace"], ["patientId", "pid"]],
+  clskldcmn_OrderClientInfo_1_0: NAME_ID("patientDetails."),
+  clskldcmn_OrderClientInfo_2_0: NAME_ID("patientDetails."),
+  clskldcmn_OrderInfo_3_0: [["patient.name", "noid"], ["patient.patientId", "pid"], ["patientName", "full"]],
+  clskldcmn_OtherDiagnosis_1_0: [["patient.name", "noid"], ["patient.patientId", "pid"]],
+  clskldcmn_POCAllergies_1_0: [["patient.name", "noid"], ["patient.patientId", "pid"]],
+  clskldcmn_POCPatientandProviderInfo_1_0: [["patient_firstName", "first"], ["patient_lastName", "last"], ["patinetId", "pid"]],
+  clskldcmn_POCPatientandProviderInfo_2_0: [["patient_firstName", "first"], ["patient_lastName", "last"], ["patinetId", "pid"]],
+  clskldcmn_Participant_1_0: [["name", "full"]],
+  clskldcmn_PatientAcknowledgementReceipt_1_0: [["name", "full"], ["patientId", "pid"]],
+  clskldcmn_PatientInfo_1_0: [["firstName", "first"], ["lastName", "last"], ["_patientId", "pid"]],
+  clskldcmn_PatientInfo_2_0: [["patient.name", "noid"], ["_patientId", "pid"]],
+  clskldcmn_PatientInfo_3_0: [],
+  clskldcmn_PatientInfo_7_0: NAME_ID("patient."),
+  clskldcmn_PatientInformation_1_0: [["patientInformation.m0020", "pid"], ["patientInformation.m0040.firstName", "first"], ["patientInformation.m0040.lastName", "last"]],
+  clskldcmn_PatientInformation_3_0: [["name", "noid"], ["patientId", "pid"]],
+  clskldcmn_PatientInformation_4_0: [["name", "full"], ["patientId", "pid"]],
+  clskldcmn_PatientInformation_7_0: [["name", "full"], ["patientId", "pid"]],
+  clskldcmn_PatientInformation_10_0: [["_name._firstName", "first"], ["_name._lastName", "last"], ["_name._patientId", "pid"], ["_patientId", "pid"], ["patinetId", "pid"]],
+  clskldcmn_PatientInformation_11_0: NAME_ID("patient."),
+  clskldcmn_PatientInformation1_1_0: [],
+  clskldcmn_PatientInformation1_3_0: [],
+  clskldcmn_PhotographConsent_1_0: [["firstName", "first"], ["lastName", "last"]],
+  clskldcmn_Recert60DaySummary_1_0: [["patient.name", "full"]],
+  clskldcmn_Signature_2_0: [],
+  clskldcmn_SignatureMulti_1_0: [],
+  clskldcmn_SubjectiveData_1_0: NAME_ID(),
+  clskldcmn_VisitPlan_3_0: [["patientName", "full"]],
+  clskldcmn_privacyPracticesSignaturePage_1_0: [["name", "full"], ["patientId", "pid"]],
+  clskldcmn_visitSession_2_0: [],
+};
+
+// admit_id -> { firstName, lastName, patientId } from a patient master list
+// ([{ admit_id, profile: { d: { firstName, lastName, patientId } } }])
+export function parsePatientMasterList(text) {
+  const list = JSON.parse(text);
+  if (!Array.isArray(list)) throw new Error("Patient master list must be a JSON array.");
+  const byAdmit = new Map();
+  const duplicates = [];
+  for (const [index, entry] of list.entries()) {
+    const admitId = entry?.admit_id ?? entry?.admitId;
+    if (admitId === undefined || admitId === null || String(admitId).trim() === "") {
+      throw new Error(`Patient master list entry ${index + 1} has no admit_id.`);
+    }
+    const p = entry?.profile?.d || entry?.profile || entry;
+    const key = String(admitId).trim();
+    if (byAdmit.has(key)) duplicates.push(key);
+    byAdmit.set(key, { firstName: p?.firstName, lastName: p?.lastName, patientId: p?.patientId });
+  }
+  return { byAdmit, duplicates };
+}
+
+// keyspace ID -> admit_id from the input objects
+export function admitIdsByKeyspace(inputEntries, keyField) {
+  const admitByKeyspace = new Map();
+  for (const { item } of inputEntries) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const id = item[keyField];
+    const admitId = item.admit_id ?? item.admitId;
+    if (id != null && admitId != null) admitByKeyspace.set(String(id).trim(), String(admitId).trim());
+  }
+  return admitByKeyspace;
+}
+
+const isPlainObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+
+function patientValue(kind, p) {
+  const first = p.firstName || "";
+  const last = p.lastName || "";
+  switch (kind) {
+    case "first": return first;
+    case "last": return last;
+    case "pid": return p.patientId || "";
+    case "full": return formatPatientName(last, first, p.patientId);
+    case "noid": return formatPatientName(last, first);
+    case "nospace": return `${last},${first}`;
+    default: throw new Error(`Unknown patient field kind "${kind}"`);
+  }
+}
+
+// Old name / ID read from a changed value, for the leftover scan
+function notePrevious(prev, kind, oldValue) {
+  if (typeof oldValue !== "string" || !oldValue.trim()) return;
+  if (kind === "pid") prev.pid ||= oldValue;
+  else if (kind === "first") prev.first ||= oldValue;
+  else if (kind === "last") prev.last ||= oldValue;
+  else {
+    const m = oldValue.match(/^(.*?),\s*(.*?)(?:\s*\(([^()]*)\))?$/);
+    if (m) {
+      prev.last ||= m[1];
+      prev.first ||= m[2];
+      if (m[3]) prev.pid ||= m[3];
+    }
+  }
+}
+
+// Sets the patient fields of one component's data (mutates d). Explicit paths from
+// PATIENT_FIELD_MAP, then any nested profile-like object: an object that has patientId plus
+// firstName/lastName (or patientFirstName/patientLastName). Only keys that already exist are set.
+// Returns [{ path, old, new }] for the values that changed, and the previous name/ID it saw.
+function applyPatientFields(d, rules, p) {
+  const changes = [];
+  const prev = {};
+  const set = (obj, key, path, kind) => {
+    if (!isPlainObject(obj) || !Object.prototype.hasOwnProperty.call(obj, key)) return;
+    const value = patientValue(kind, p);
+    if (kind === "pid" && !value) return; // never blank out an ID the master list doesn't have
+    if (obj[key] === value) return;
+    notePrevious(prev, kind, obj[key]);
+    changes.push({ path, old: obj[key] ?? null, new: value });
+    obj[key] = value;
+  };
+  for (const [path, kind] of rules) {
+    const parts = path.split(".");
+    let obj = d;
+    for (const part of parts.slice(0, -1)) obj = isPlainObject(obj) ? obj[part] : undefined;
+    set(obj, parts[parts.length - 1], path, kind);
+  }
+  const walk = (obj, path, depth) => {
+    if (depth > 8 || !obj || typeof obj !== "object") return;
+    if (Array.isArray(obj)) return obj.forEach((v, i) => walk(v, `${path}[${i}]`, depth + 1));
+    const hasPid = Object.prototype.hasOwnProperty.call(obj, "patientId");
+    if (hasPid && path && ("firstName" in obj || "lastName" in obj)) {
+      set(obj, "firstName", `${path}.firstName`, "first");
+      set(obj, "lastName", `${path}.lastName`, "last");
+      set(obj, "patientId", `${path}.patientId`, "pid");
+    }
+    if (hasPid && path && ("patientFirstName" in obj || "patientLastName" in obj)) {
+      set(obj, "patientFirstName", `${path}.patientFirstName`, "first");
+      set(obj, "patientLastName", `${path}.patientLastName`, "last");
+      set(obj, "patientId", `${path}.patientId`, "pid");
+    }
+    for (const [k, v] of Object.entries(obj)) walk(v, path ? `${path}.${k}` : k, depth + 1);
+  };
+  walk(d, "", 0);
+  return { changes, prev };
+}
+
+// String values that still contain the old patient ID or old "Last, First" after the update
+function findLeftovers(d, prev, p) {
+  const needles = [];
+  if (prev.pid && prev.pid !== (p.patientId || "") && prev.pid.length >= 4) needles.push(prev.pid);
+  if (prev.last && prev.first) {
+    const oldName = `${prev.last}, ${prev.first}`;
+    if (oldName !== formatPatientName(p.lastName, p.firstName)) needles.push(oldName);
+  }
+  if (!needles.length) return [];
+  const hits = [];
+  const walk = (v, path, depth) => {
+    if (hits.length >= 20 || depth > 12) return;
+    if (typeof v === "string") {
+      if (needles.some((n) => v.includes(n))) hits.push({ path, value: v.length > 200 ? `${v.slice(0, 200)}…` : v });
+    } else if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${path}[${i}]`, depth + 1));
+    else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, path ? `${path}.${k}` : k, depth + 1);
+  };
+  walk(d, "", 0);
+  return hits;
+}
+
+// One component section → { result: "modified" | "no_change" | "skipped", d (when modified), reason, changes, leftovers }
+export function patientNameUpdateFor(keyspace_id, d, admitId, masterByAdmit, component, bumpMs = PATIENT_TS_BUMP_MS) {
+  const base = { keyspace_id, component, admit_id: admitId || null };
+  const rules = PATIENT_FIELD_MAP[component];
+  if (!rules) return { ...base, result: "skipped", reason: "Component is not in the patient field map" };
+  if (!admitId) return { ...base, result: "skipped", reason: "No admit_id for this keyspace ID in the input" };
+  const p = masterByAdmit.get(admitId);
+  if (!p) return { ...base, result: "skipped", reason: "admit_id not in patient master list" };
+  if (!p.firstName && !p.lastName) return { ...base, result: "skipped", reason: "No first or last name in patient master list" };
+  if (!isPlainObject(d)) return { ...base, result: "skipped", reason: "Component data is not an object" };
+  const next = JSON.parse(JSON.stringify(d));
+  const { changes, prev } = applyPatientFields(next, rules, p);
+  const leftovers = findLeftovers(next, prev, p);
+  if (!changes.length) {
+    return {
+      ...base, result: "no_change",
+      reason: rules.length ? "Patient name/ID already match the master list" : "Component saves no patient name/ID (vmEffects only)",
+      ...(leftovers.length ? { leftovers } : {}),
+    };
+  }
+  const tsMs = kndTsMs(d.ts);
+  if (!tsMs) return { ...base, result: "skipped", reason: `ts missing or unreadable (${JSON.stringify(d.ts)})`, changes };
+  next.ts = String(tsMs + bumpMs);
+  return { ...base, result: "modified", changes, old_ts: d.ts, new_ts: next.ts, ...(leftovers.length ? { leftovers } : {}), d: next };
+}
+
+export function buildPatientNameUpdates(found, inputEntries, keyField, masterByAdmit, component) {
+  const admitByKeyspace = admitIdsByKeyspace(inputEntries, keyField);
+  const updates = [];
+  const unchanged = [];
+  const skipped = [];
+  for (const { keyspace_id, d } of found) {
+    const r = patientNameUpdateFor(keyspace_id, d, admitByKeyspace.get(String(keyspace_id)), masterByAdmit, component);
+    if (r.result === "modified") updates.push({ keyspace_id, d: r.d });
+    else if (r.result === "no_change") unchanged.push({ keyspace_id, admit_id: r.admit_id, reason: r.reason });
+    else skipped.push({ keyspace_id, admit_id: r.admit_id, reason: r.reason });
+  }
+  return { updates, unchanged, skipped };
+}
+
 export function parseMetadataEntries(text) {
   const trimmed = text.trim();
   const parsed = trimmed.startsWith("[") || trimmed.startsWith("{") ? JSON.parse(trimmed) : trimmed.split(/[,\r\n]+/);
@@ -656,11 +959,11 @@ export function renderMetadataData(template, entry) {
   return data;
 }
 
-function UpdateKndMetadataEvent({ baseUrl, authToken, cookie, showProgressToast }) {
+function UpdateKndMetadataEvent({ baseUrl, authToken, cookie, showProgressToast, event = "evt_knd_metadata_updated", title = "UPDATE _meta (KND event)", submitLabel = "Update _meta", defaultData = "" }) {
   const [mode, setMode] = useState("single");
   const [singleId, setSingleId] = useState("");
   const [multipleIds, setMultipleIds] = useState("");
-  const [eventData, setEventData] = useState("");
+  const [eventData, setEventData] = useState(defaultData);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -687,7 +990,7 @@ function UpdateKndMetadataEvent({ baseUrl, authToken, cookie, showProgressToast 
       if (index) await new Promise((resolve) => setTimeout(resolve, 200));
       let stopped = false;
       try {
-        const response = await fireKndMetadataEvent({ baseUrl: new URL(baseUrl).origin, authToken: authToken.trim(), sessionId, keyspaceIds: [id], data });
+        const response = await fireKndMetadataEvent({ baseUrl: new URL(baseUrl).origin, authToken: authToken.trim(), sessionId, keyspaceIds: [id], data, event });
         results.push(...response.results);
         failed.push(...response.failed);
         if (response.failed.some((entry) => entry.status === 401 || entry.status === 403)) {
@@ -722,7 +1025,7 @@ function UpdateKndMetadataEvent({ baseUrl, authToken, cookie, showProgressToast 
   return (
     <div className="space-y-5">
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-4">
-        <h2 className="text-xl font-bold text-gray-900">UPDATE _meta (KND event)</h2>
+        <h2 className="text-xl font-bold text-gray-900">{title}</h2>
         <p className="text-xs text-gray-500">POST {new URL(baseUrl).origin}/phx/api/cmply/v2/knd/{"{keyspace_id}"} using the Bearer token and kt_session_id cookie from Data Correction. Bulk requests are spaced 200 ms apart.</p>
         <form onSubmit={handleUpdate} className="space-y-4">
           <div className="flex gap-2">
@@ -756,7 +1059,7 @@ function UpdateKndMetadataEvent({ baseUrl, authToken, cookie, showProgressToast 
           <div className="space-y-3">
             <div>
               <label className="block text-xs font-semibold text-gray-600 mb-1">Event (fixed)</label>
-              <input value="evt_knd_metadata_updated" readOnly className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm bg-gray-50" />
+              <input value={event} readOnly className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm bg-gray-50" />
             </div>
             <div>
               <label className="block text-xs font-semibold text-gray-600 mb-1">Data (JSON template)</label>
@@ -768,7 +1071,7 @@ function UpdateKndMetadataEvent({ baseUrl, authToken, cookie, showProgressToast 
             </div>
           </div>
           <button type="submit" disabled={loading} className="px-4 py-2 text-sm font-semibold bg-amber-500 text-white rounded-lg hover:bg-amber-600 disabled:opacity-50">
-            {loading ? "Updating..." : "Update _meta"}
+            {loading ? "Updating..." : submitLabel}
           </button>
         </form>
         {error && <ErrorBanner message={error} />}
@@ -783,7 +1086,1034 @@ function UpdateKndMetadataEvent({ baseUrl, authToken, cookie, showProgressToast 
   );
 }
 
+function OrderNameChange({ baseUrl, authToken, cookie, showProgressToast }) {
+  const [mode, setMode] = useState("single");
+  const [singleId, setSingleId] = useState("");
+  const [multipleIds, setMultipleIds] = useState("");
+  const [correctionType, setCorrectionType] = useState("set_doc_no_display_name");
+  const [purpose, setPurpose] = useState("ord.poc");
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const sessionId = /(?:^|;\s*)kt_session_id=([^;]+)/.exec(cookie.trim())?.[1]?.trim() || "";
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    setResult(null);
+    setError("");
+    if (mode === "single" && /[,\r\n]/.test(singleId)) return setError("Enter only one keyspace ID in Single mode.");
+    if (!correctionType.trim() || !purpose.trim()) return setError("DataCorrectionType and purpose are required.");
+    let ids;
+    try {
+      ids = parseMetadataEntries(mode === "single" ? singleId : multipleIds).map((entry) => entry.id);
+    } catch (err) {
+      return setError(`Invalid input: ${err.message}`);
+    }
+    if (!authToken.trim() || !sessionId) return setError("Set the Bearer token and kt_session_id cookie in Data Correction first.");
+
+    setLoading(true);
+    const results = [];
+    const failed = [];
+    for (const [index, id] of ids.entries()) {
+      if (index) await new Promise((resolve) => setTimeout(resolve, 200));
+      let stopped = false;
+      try {
+        const response = await ordUtilityDataCorrection({
+          baseUrl: new URL(baseUrl).origin,
+          authToken: authToken.trim(),
+          sessionId,
+          keyspaceIds: [id],
+          dataCorrectionType: correctionType.trim(),
+          purpose: purpose.trim(),
+        });
+        results.push(...response.results);
+        failed.push(...response.failed);
+        if (response.failed.some((entry) => entry.status === 401 || entry.status === 403)) {
+          failed.push(...ids.slice(index + 1).map((remaining) => ({ id: remaining, error: "Skipped after authorization failure" })));
+          stopped = true;
+        }
+      } catch (err) {
+        failed.push({ id, error: err.message });
+        failed.push(...ids.slice(index + 1).map((remaining) => ({ id: remaining, error: "Skipped after request error" })));
+        stopped = true;
+      }
+      const progress = { updated: results.length, failedCount: failed.length, results: [...results], failed: [...failed] };
+      setResult(progress);
+      showProgressToast(failed.length && !results.length ? "error" : "success", `${results.length}/${ids.length} success`, `${stopped ? ids.length : index + 1}/${ids.length} processed${failed.length ? ` · ${failed.length} failed` : ""}`);
+      if (stopped) break;
+    }
+    setLoading(false);
+  }
+
+  async function handleFile(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError("");
+    try {
+      setMultipleIds(await file.text());
+    } catch (err) {
+      setError(err.message || "Could not read JSON file.");
+    }
+    e.target.value = "";
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-4">
+        <h2 className="text-xl font-bold text-gray-900">Order Name Change</h2>
+        <p className="text-xs text-gray-500">POST {new URL(baseUrl).origin}/phx/api/cmply/v1/ord/utility/data-corrections?purpose={"{purpose}"} using the Bearer token and kt_session_id cookie from Data Correction. One request per keyspace ID, spaced 200 ms apart.</p>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="flex gap-2">
+            {["single", "multiple"].map((option) => (
+              <button key={option} type="button" onClick={() => setMode(option)}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg border ${mode === option ? "bg-amber-50 border-amber-300 text-amber-700" : "bg-white border-gray-200 text-gray-600"}`}>
+                {option === "single" ? "Single ID" : "Multiple IDs"}
+              </button>
+            ))}
+          </div>
+          {mode === "single" ? (
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Order keyspace ID</label>
+              <input value={singleId} onChange={(e) => setSingleId(e.target.value)} placeholder="01M7R38RM1D3AZTVJNQZRMJ755"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm" />
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Order keyspace IDs (comma/newline separated or JSON array)</label>
+                <textarea value={multipleIds} onChange={(e) => setMultipleIds(e.target.value)} rows={6}
+                  placeholder={'01ABC, 01DEF\nOR\n["01ABC","01DEF"]'}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Or upload a JSON file</label>
+                <input type="file" accept=".json,application/json" onChange={handleFile} className="block w-full text-sm text-gray-600" />
+              </div>
+            </div>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">DataCorrectionType</label>
+              <input value={correctionType} onChange={(e) => setCorrectionType(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">purpose (query param)</label>
+              <input value={purpose} onChange={(e) => setPurpose(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm" />
+            </div>
+          </div>
+          <button type="submit" disabled={loading} className="px-4 py-2 text-sm font-semibold bg-amber-500 text-white rounded-lg hover:bg-amber-600 disabled:opacity-50">
+            {loading ? "Running..." : "Run order name change"}
+          </button>
+        </form>
+        {error && <ErrorBanner message={error} />}
+      </div>
+      {result && (
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-3">
+          <h3 className="text-sm font-semibold text-gray-800">Results: {result.updated} succeeded, {result.failedCount} failed</h3>
+          <pre className="bg-gray-50 border border-gray-200 rounded-lg p-4 text-xs font-mono text-gray-700 overflow-auto max-h-[32rem]">{JSON.stringify({ results: result.results, failed: result.failed }, null, 2)}</pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function chartFormsOnDate(chartDocs, assessmentDate) {
+  const forms = chartDocs.flatMap((doc) => {
+    const value = doc?.forms ?? doc?.result?.forms ?? doc?.result?.data?.forms ?? doc?.data?.forms;
+    return Array.isArray(value) ? value : doc?.template_id && doc?.doc_date ? [doc] : [];
+  });
+  if (!forms.length) throw new Error("No forms returned for this admit ID.");
+  const datedForms = forms.filter((form) => typeof form?.doc_date === "string" && form.doc_date.slice(0, 10) === assessmentDate);
+  if (!datedForms.length) throw new Error(`No chart forms have doc_date ${assessmentDate}.`);
+  return datedForms;
+}
+
+export function reconcileStandardScales(chartDocs, kndBody, assessmentDate, keyspaceId, componentKey) {
+  const datedForms = chartFormsOnDate(chartDocs, assessmentDate);
+  const sections = kndBody?.result?.dataSections ?? kndBody?.dataSections;
+  if (!Array.isArray(sections)) throw new Error("GET KND response has no dataSections array.");
+  const collectionKey = `${keyspaceId}.${componentKey}`;
+  const section = sections.find((item) => item?.k === collectionKey || (item?.k === componentKey && item.d?.CollectionKey === collectionKey));
+  if (!section) throw new Error(`GET KND has no data section ${collectionKey}.`);
+  const original = typeof section.d === "string" ? JSON.parse(section.d) : section.d;
+  if (!original || typeof original !== "object" || Array.isArray(original) || !Array.isArray(original.linkedTemplates)) {
+    throw new Error("Standard Scales data has no linkedTemplates array.");
+  }
+  const timestamp = (form, field) => {
+    const parsed = Date.parse(form?.[field] || "");
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+  const formKeySpaceId = (form) => String(form?.keySpaceId ?? form?.keyspace_id ?? form?.id ?? "");
+  const matches = [];
+  const unmatched = [];
+  const linkedTemplates = original.linkedTemplates.map((item) => {
+    if (!item || !item.status || String(item.keySpaceId ?? "").trim()) return item;
+    if (!item.templateId) {
+      unmatched.push({ templateId: null, reason: "Linked template has no templateId" });
+      return item;
+    }
+    const candidates = datedForms.filter((form) => formKeySpaceId(form) && String(form.template_id || "") === String(item.templateId));
+    if (!candidates.length) {
+      unmatched.push({ templateId: item.templateId, reason: "No matching form with a keyspace ID on this assessment date" });
+      return item;
+    }
+    const newest = candidates.reduce((best, form) => {
+      if (!best) return form;
+      const created = timestamp(form, "doc_created_date") - timestamp(best, "doc_created_date");
+      if (created) return created > 0 ? form : best;
+      const modified = timestamp(form, "last_modified_on") - timestamp(best, "last_modified_on");
+      return modified > 0 || (modified === 0 && formKeySpaceId(form) > formKeySpaceId(best)) ? form : best;
+    }, null);
+    matches.push({ templateId: item.templateId, keySpaceId: formKeySpaceId(newest), docDate: newest.doc_date, docCreatedDate: newest.doc_created_date || null });
+    return { ...item, keySpaceId: formKeySpaceId(newest) };
+  });
+  if (!matches.length) return { formsCount: datedForms.length, matches, unmatched, updated: null, updateBody: null };
+  if (!/^\d+$/.test(String(original.ts))) throw new Error("Standard Scales ts must be an integer to add 1500.");
+  const updated = { ...original, linkedTemplates, ts: String(BigInt(String(original.ts)) + 1500n) };
+  const updateBody = [{ collectionKey, jsonData: JSON.stringify(updated, null, 4).replace(/\n/g, "\r\n") }];
+  return { formsCount: datedForms.length, matches, unmatched, updated, updateBody };
+}
+
+export function reconcileKndLinks(chartDocs, kndBody, assessmentDate, keyspaceId, scalesKey, linksKey) {
+  const scales = reconcileStandardScales(chartDocs, kndBody, assessmentDate, keyspaceId, scalesKey);
+  const result = {
+    formsCount: scales.formsCount,
+    matches: scales.matches,
+    unmatched: scales.unmatched,
+    pushed: [],
+    alreadyLinked: [],
+    linksError: null,
+    updatedSections: null,
+    updateBody: null,
+  };
+  if (!scales.updated) return result;
+  const scalesCollectionKey = `${keyspaceId}.${scalesKey}`;
+  result.updatedSections = [{ collectionKey: scalesCollectionKey, data: scales.updated }];
+  result.updateBody = [...scales.updateBody];
+
+  const sections = kndBody?.result?.dataSections ?? kndBody?.dataSections;
+  const linksCollectionKey = `${keyspaceId}.${linksKey}`;
+  const section = sections.find((item) => item?.k === linksCollectionKey || (item?.k === linksKey && item.d?.CollectionKey === linksCollectionKey));
+  if (!section) {
+    result.linksError = `GET KND has no data section ${linksCollectionKey}.`;
+    return result;
+  }
+  let original;
+  try {
+    original = typeof section.d === "string" ? JSON.parse(section.d) : section.d;
+  } catch {
+    result.linksError = "KndLinks section data is not valid JSON.";
+    return result;
+  }
+  if (!original || typeof original !== "object" || Array.isArray(original)) {
+    result.linksError = "KndLinks data is not an object.";
+    return result;
+  }
+
+  const linkedForms = Array.isArray(original.linkedForms) ? [...original.linkedForms] : [];
+  const present = new Set(linkedForms.map((form) => String(form?.templateId ?? "")));
+  const updatedTemplates = scales.updated.linkedTemplates.filter((item) =>
+    scales.matches.some((match) => String(match.templateId) === String(item?.templateId))
+  );
+  for (const item of updatedTemplates) {
+    if (present.has(String(item.templateId))) {
+      result.alreadyLinked.push(String(item.templateId));
+      continue;
+    }
+    linkedForms.push(item);
+    present.add(String(item.templateId));
+    result.pushed.push({ templateId: item.templateId, keySpaceId: item.keySpaceId });
+  }
+  if (!result.pushed.length) return result;
+  // No ts in KndLinks: reuse the Standard Scales ts being written in this update instead of adding 1500.
+  const hasTs = original.ts !== undefined && original.ts !== null && String(original.ts).trim() !== "";
+  if (hasTs && !/^\d+$/.test(String(original.ts))) {
+    result.linksError = "KndLinks ts must be an integer to add 1500.";
+    result.pushed = [];
+    return result;
+  }
+  const ts = hasTs ? String(BigInt(String(original.ts)) + 1500n) : String(scales.updated.ts);
+  result.linksTsSource = hasTs ? "incremented" : "copiedFromStandardScales";
+  const updated = { ...original, linkedForms, ts };
+  result.updatedSections.push({ collectionKey: linksCollectionKey, data: updated });
+  result.updateBody.push({ collectionKey: linksCollectionKey, jsonData: JSON.stringify(updated, null, 4).replace(/\n/g, "\r\n") });
+  return result;
+}
+
+function RemovedSubformStandardScales({ baseUrl, authToken, cookie, onSendToKnd }) {
+  const [admitId, setAdmitId] = useState("");
+  const [assessmentDate, setAssessmentDate] = useState("");
+  const [keyspaceId, setKeyspaceId] = useState("");
+  const [componentKey, setComponentKey] = useState("clskldcmn_StandardScales_1_0");
+  const [chartDocs, setChartDocs] = useState(null);
+  const [formsCount, setFormsCount] = useState(0);
+  const [preview, setPreview] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState("");
+
+  function toolHeaders() {
+    return {
+      Authorization: `Bearer ${authToken.trim().replace(/^Bearer\s+/i, "")}`,
+      Cookie: cookie.trim(),
+    };
+  }
+
+  async function fetchChart(e) {
+    e.preventDefault();
+    setError("");
+    setChartDocs(null);
+    setPreview(null);
+    if (!authToken.trim() || !cookie.trim()) return setError("Set the Bearer token and cookie in Data Correction first.");
+    setLoading(true);
+    try {
+      const response = await executePostmanRequest({
+        method: "GET",
+        url: `${baseUrl}/cdocp/v1/charts/${encodeURIComponent(admitId.trim())}//fields?n=forms`,
+        headers: toolHeaders(),
+      });
+      if (response.status < 200 || response.status >= 300) throw new Error(`GET Chart returned ${response.status} ${response.statusText || ""}`);
+      const body = typeof response.body === "string" ? JSON.parse(response.body) : response.body;
+      const docs = Array.isArray(body) ? body : Array.isArray(body?.result) ? body.result : [body];
+      const count = chartFormsOnDate(docs, assessmentDate).length;
+      setChartDocs(docs);
+      setFormsCount(count);
+    } catch (err) {
+      setError(err.message || "Could not fetch chart forms.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function preparePreview(e) {
+    e.preventDefault();
+    setError("");
+    setPreview(null);
+    if (!authToken.trim() || !cookie.trim()) return setError("Set the Bearer token and cookie in Data Correction first.");
+    if (!keyspaceId.trim() || !componentKey.trim()) return setError("Keyspace ID and data section key are required.");
+    setLoading(true);
+    try {
+      const response = await executePostmanRequest({
+        method: "GET",
+        url: `${baseUrl}/cdocp/v1/${encodeURIComponent(keyspaceId.trim())}/docs`,
+        headers: toolHeaders(),
+      });
+      if (response.status < 200 || response.status >= 300) throw new Error(`GET KND returned ${response.status} ${response.statusText || ""}`);
+      const body = typeof response.body === "string" ? JSON.parse(response.body) : response.body;
+      setPreview(reconcileStandardScales(chartDocs, body, assessmentDate, keyspaceId.trim(), componentKey.trim()));
+    } catch (err) {
+      setError(err.message || "Could not prepare Standard Scales correction.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function copyOutput(value, kind) {
+    try {
+      await copyToClipboard(JSON.stringify(value, null, 2));
+      setCopied(kind);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-4">
+        <h2 className="text-xl font-bold text-gray-900">Removed Subform Data Correction in KND for Standard Scales</h2>
+        <p className="text-sm text-gray-500">Read-only preview. Chart forms and KND are fetched from the selected instance using the Bearer token and cookie in Data Correction. No update is sent.</p>
+        <form onSubmit={fetchChart} className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+          <label className="text-xs font-semibold text-gray-600">Admit ID
+            <input required value={admitId} onChange={(e) => { setAdmitId(e.target.value); setChartDocs(null); setPreview(null); }}
+              className="block w-full mt-1 px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm" />
+          </label>
+          <label className="text-xs font-semibold text-gray-600">Assessment date (matches doc_date)
+            <input type="date" required value={assessmentDate} onChange={(e) => { setAssessmentDate(e.target.value); setChartDocs(null); setPreview(null); }}
+              className="block w-full mt-1 px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm" />
+          </label>
+          <button type="submit" disabled={loading} className="sm:col-span-2 px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-semibold disabled:opacity-50">
+            {loading && !chartDocs ? "Fetching chart forms..." : "Fetch chart forms"}
+          </button>
+        </form>
+      </div>
+      {chartDocs && (
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-4">
+          <p className="text-sm text-emerald-700 font-medium">{formsCount} chart form(s) found for {assessmentDate}.</p>
+          <form onSubmit={preparePreview} className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+            <label className="text-xs font-semibold text-gray-600">KND keyspace ID
+              <input required value={keyspaceId} onChange={(e) => { setKeyspaceId(e.target.value); setPreview(null); }}
+                className="block w-full mt-1 px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm" />
+            </label>
+            <label className="text-xs font-semibold text-gray-600">Data section key
+              <input required value={componentKey} onChange={(e) => { setComponentKey(e.target.value); setPreview(null); }}
+                className="block w-full mt-1 px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm" />
+            </label>
+            <button type="submit" disabled={loading} className="sm:col-span-2 px-4 py-2 bg-amber-500 text-white rounded-lg text-sm font-semibold disabled:opacity-50">
+              {loading ? "Fetching KND..." : "Prepare correction preview"}
+            </button>
+          </form>
+        </div>
+      )}
+      {error && <ErrorBanner message={error} />}
+      {preview && (
+        <div className="space-y-4">
+          <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 text-sm text-gray-700">
+            {preview.matches.length} linked template(s) filled from {preview.formsCount} date-matched chart form(s).
+            {preview.unmatched.length > 0 && (
+              <div className="mt-2 text-amber-700">Unmatched: {preview.unmatched.map((item) => `${item.templateId || "(missing ID)"}: ${item.reason}`).join("; ")}</div>
+            )}
+            {preview.updated && <p className="mt-2 text-xs text-gray-500">The section&apos;s <code className="bg-gray-100 px-1 rounded">ts</code> is already incremented by <strong>+1500</strong> in the generated payload.</p>}
+            {!preview.updated && <p className="mt-2 text-amber-700">No matching missing keyspace IDs; no update payload generated.</p>}
+          </div>
+          {preview.updated && (
+            <>
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                {[["Updated Standard Scales d", preview.updated, "data"], ["Update KND body (parsed JSON)", preview.updateBody, "body"]].map(([title, value, kind]) => (
+                  <div key={kind} className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 min-w-0">
+                    <div className="flex items-center justify-between gap-2 mb-3">
+                      <h3 className="font-semibold text-sm text-gray-800">{title}</h3>
+                      <button onClick={() => copyOutput(value, kind)} className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 text-xs font-medium">
+                        {copied === kind ? "Copied" : "Copy JSON"}
+                      </button>
+                    </div>
+                    <pre className="bg-gray-50 border border-gray-200 rounded-lg p-3 font-mono text-xs overflow-auto max-h-[32rem]">{JSON.stringify(value, null, 2)}</pre>
+                  </div>
+                ))}
+              </div>
+              <button onClick={() => onSendToKnd(keyspaceId.trim(), preview.updateBody, preview.updated)}
+                className="flex items-center gap-2 px-5 py-2.5 bg-amber-500 text-white rounded-lg text-sm font-semibold hover:bg-amber-600">
+                <Send className="w-4 h-4" /> Update KND — opens the UPDATE KND card prefilled with this payload
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RemovedSubformKndLinks({ baseUrl, authToken, cookie, onSendToKnd }) {
+  const [admitId, setAdmitId] = useState("");
+  const [assessmentDate, setAssessmentDate] = useState("");
+  const [keyspaceId, setKeyspaceId] = useState("");
+  const [scalesKey, setScalesKey] = useState("clskldcmn_StandardScales_1_0");
+  const [linksKey, setLinksKey] = useState("clcmn_KndLinks_1_0");
+  const [chartDocs, setChartDocs] = useState(null);
+  const [formsCount, setFormsCount] = useState(0);
+  const [preview, setPreview] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState("");
+
+  function toolHeaders() {
+    return {
+      Authorization: `Bearer ${authToken.trim().replace(/^Bearer\s+/i, "")}`,
+      Cookie: cookie.trim(),
+    };
+  }
+
+  async function fetchChart(e) {
+    e.preventDefault();
+    setError("");
+    setChartDocs(null);
+    setPreview(null);
+    if (!authToken.trim() || !cookie.trim()) return setError("Set the Bearer token and cookie in Data Correction first.");
+    setLoading(true);
+    try {
+      const response = await executePostmanRequest({
+        method: "GET",
+        url: `${baseUrl}/cdocp/v1/charts/${encodeURIComponent(admitId.trim())}//fields?n=forms`,
+        headers: toolHeaders(),
+      });
+      if (response.status < 200 || response.status >= 300) throw new Error(`GET Chart returned ${response.status} ${response.statusText || ""}`);
+      const body = typeof response.body === "string" ? JSON.parse(response.body) : response.body;
+      const docs = Array.isArray(body) ? body : Array.isArray(body?.result) ? body.result : [body];
+      const count = chartFormsOnDate(docs, assessmentDate).length;
+      setChartDocs(docs);
+      setFormsCount(count);
+    } catch (err) {
+      setError(err.message || "Could not fetch chart forms.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function preparePreview(e) {
+    e.preventDefault();
+    setError("");
+    setPreview(null);
+    if (!authToken.trim() || !cookie.trim()) return setError("Set the Bearer token and cookie in Data Correction first.");
+    if (!keyspaceId.trim() || !scalesKey.trim() || !linksKey.trim()) return setError("Keyspace ID and both data section keys are required.");
+    setLoading(true);
+    try {
+      const response = await executePostmanRequest({
+        method: "GET",
+        url: `${baseUrl}/cdocp/v1/${encodeURIComponent(keyspaceId.trim())}/docs`,
+        headers: toolHeaders(),
+      });
+      if (response.status < 200 || response.status >= 300) throw new Error(`GET KND returned ${response.status} ${response.statusText || ""}`);
+      const body = typeof response.body === "string" ? JSON.parse(response.body) : response.body;
+      setPreview(reconcileKndLinks(chartDocs, body, assessmentDate, keyspaceId.trim(), scalesKey.trim(), linksKey.trim()));
+    } catch (err) {
+      setError(err.message || "Could not prepare KndLinks correction.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function copyOutput(value, kind) {
+    try {
+      await copyToClipboard(JSON.stringify(value, null, 2));
+      setCopied(kind);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-4">
+        <h2 className="text-xl font-bold text-gray-900">Removed Subform Data Correction in KND for KndLinks</h2>
+        <p className="text-sm text-gray-500">Read-only preview. Chart forms and KND are fetched from the selected instance using the Bearer token and cookie in Data Correction. Filled linked templates are pushed into KndLinks linkedForms when the templateId is not already there. No update is sent.</p>
+        <form onSubmit={fetchChart} className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+          <label className="text-xs font-semibold text-gray-600">Admit ID
+            <input required value={admitId} onChange={(e) => { setAdmitId(e.target.value); setChartDocs(null); setPreview(null); }}
+              className="block w-full mt-1 px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm" />
+          </label>
+          <label className="text-xs font-semibold text-gray-600">Assessment date (matches doc_date)
+            <input type="date" required value={assessmentDate} onChange={(e) => { setAssessmentDate(e.target.value); setChartDocs(null); setPreview(null); }}
+              className="block w-full mt-1 px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm" />
+          </label>
+          <button type="submit" disabled={loading} className="sm:col-span-2 px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-semibold disabled:opacity-50">
+            {loading && !chartDocs ? "Fetching chart forms..." : "Fetch chart forms"}
+          </button>
+        </form>
+      </div>
+      {chartDocs && (
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-4">
+          <p className="text-sm text-emerald-700 font-medium">{formsCount} chart form(s) found for {assessmentDate}.</p>
+          <form onSubmit={preparePreview} className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+            <label className="text-xs font-semibold text-gray-600">KND keyspace ID
+              <input required value={keyspaceId} onChange={(e) => { setKeyspaceId(e.target.value); setPreview(null); }}
+                className="block w-full mt-1 px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm" />
+            </label>
+            <label className="text-xs font-semibold text-gray-600">Standard Scales section key
+              <input required value={scalesKey} onChange={(e) => { setScalesKey(e.target.value); setPreview(null); }}
+                className="block w-full mt-1 px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm" />
+            </label>
+            <label className="text-xs font-semibold text-gray-600">KndLinks section key
+              <input required value={linksKey} onChange={(e) => { setLinksKey(e.target.value); setPreview(null); }}
+                className="block w-full mt-1 px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm" />
+            </label>
+            <button type="submit" disabled={loading} className="sm:col-span-3 px-4 py-2 bg-amber-500 text-white rounded-lg text-sm font-semibold disabled:opacity-50">
+              {loading ? "Fetching KND..." : "Prepare correction preview"}
+            </button>
+          </form>
+        </div>
+      )}
+      {error && <ErrorBanner message={error} />}
+      {preview && (
+        <div className="space-y-4">
+          <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 text-sm text-gray-700">
+            {preview.matches.length} linked template(s) filled from {preview.formsCount} date-matched chart form(s); {preview.pushed.length} pushed into linkedForms{preview.alreadyLinked.length ? ` (${preview.alreadyLinked.length} already linked)` : ""}.
+            {preview.unmatched.length > 0 && (
+              <div className="mt-2 text-amber-700">Unmatched: {preview.unmatched.map((item) => `${item.templateId || "(missing ID)"}: ${item.reason}`).join("; ")}</div>
+            )}
+            {preview.linksError && <p className="mt-2 text-amber-700">KndLinks not updated: {preview.linksError}</p>}
+            {preview.linksTsSource === "copiedFromStandardScales" && <p className="mt-2 text-xs text-gray-500">KndLinks had no <code className="bg-gray-100 px-1 rounded">ts</code>, so the updated Standard Scales <code className="bg-gray-100 px-1 rounded">ts</code> was copied into it instead of adding 1500.</p>}
+            {preview.updateBody && <p className="mt-2 text-xs text-gray-500">Each updated section&apos;s <code className="bg-gray-100 px-1 rounded">ts</code> is already incremented by <strong>+1500</strong> in the generated payload.</p>}
+            {!preview.updateBody && <p className="mt-2 text-amber-700">No matching missing keyspace IDs; no update payload generated.</p>}
+          </div>
+          {preview.updateBody && (
+            <>
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                {[["Updated sections (parsed array)", preview.updatedSections, "sections"], ["Update KND body (parsed JSON)", preview.updateBody, "body"]].map(([title, value, kind]) => (
+                  <div key={kind} className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 min-w-0">
+                    <div className="flex items-center justify-between gap-2 mb-3">
+                      <h3 className="font-semibold text-sm text-gray-800">{title}</h3>
+                      <button onClick={() => copyOutput(value, kind)} className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 text-xs font-medium">
+                        {copied === kind ? "Copied" : "Copy JSON"}
+                      </button>
+                    </div>
+                    <pre className="bg-gray-50 border border-gray-200 rounded-lg p-3 font-mono text-xs overflow-auto max-h-[32rem]">{JSON.stringify(value, null, 2)}</pre>
+                  </div>
+                ))}
+              </div>
+              <button onClick={() => onSendToKnd(keyspaceId.trim(), preview.updateBody, preview.updatedSections.map((s) => s.data))}
+                className="flex items-center gap-2 px-5 py-2.5 bg-amber-500 text-white rounded-lg text-sm font-semibold hover:bg-amber-600">
+                <Send className="w-4 h-4" /> Update KND — opens the UPDATE KND card prefilled with this payload
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function findKndSection(sections, keyspaceId, key) {
+  const collectionKey = `${keyspaceId}.${key}`;
+  const section = sections.find((item) => item?.k === collectionKey || (item?.k === key && item.d?.CollectionKey === collectionKey));
+  if (!section) return { collectionKey, data: null };
+  let data;
+  try {
+    data = typeof section.d === "string" ? JSON.parse(section.d) : section.d;
+  } catch {
+    throw new Error(`${collectionKey} data is not valid JSON.`);
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error(`${collectionKey} data is not an object.`);
+  return { collectionKey, data };
+}
+
+// Copy Standard Scales linkedTemplates that already have a keySpaceId and a status into
+// KndLinks linkedForms when their templateId is missing there. Only KndLinks is updated.
+export function syncKndLinksFromScales(kndBody, keyspaceId, scalesKey, linksKey) {
+  const sections = kndBody?.result?.dataSections ?? kndBody?.dataSections;
+  if (!Array.isArray(sections)) throw new Error("GET KND response has no dataSections array.");
+  const scales = findKndSection(sections, keyspaceId, scalesKey);
+  if (!scales.data) throw new Error(`GET KND has no data section ${scales.collectionKey}.`);
+  if (!Array.isArray(scales.data.linkedTemplates)) throw new Error("Standard Scales data has no linkedTemplates array.");
+  const links = findKndSection(sections, keyspaceId, linksKey);
+  if (!links.data) throw new Error(`GET KND has no data section ${links.collectionKey}.`);
+
+  const candidates = scales.data.linkedTemplates.filter((item) =>
+    item && item.status && item.templateId && String(item.keySpaceId ?? "").trim()
+  );
+  const linkedForms = Array.isArray(links.data.linkedForms) ? [...links.data.linkedForms] : [];
+  const present = new Set(linkedForms.map((form) => String(form?.templateId ?? "")));
+  const pushed = [];
+  const alreadyLinked = [];
+  for (const item of candidates) {
+    if (present.has(String(item.templateId))) {
+      alreadyLinked.push(String(item.templateId));
+      continue;
+    }
+    linkedForms.push(item);
+    present.add(String(item.templateId));
+    pushed.push({ templateId: item.templateId, keySpaceId: item.keySpaceId });
+  }
+  const result = { candidates: candidates.length, pushed, alreadyLinked, linksTsSource: null, updated: null, updateBody: null };
+  if (!pushed.length) return result;
+
+  const isInt = (value) => /^\d+$/.test(String(value ?? ""));
+  const hasTs = links.data.ts !== undefined && links.data.ts !== null && String(links.data.ts).trim() !== "";
+  let ts;
+  if (hasTs) {
+    if (!isInt(links.data.ts)) throw new Error("KndLinks ts must be an integer to add 1500.");
+    ts = String(BigInt(String(links.data.ts)) + 1500n);
+    result.linksTsSource = "incremented";
+  } else {
+    // No ts in KndLinks: take the Standard Scales ts + 1500 (same value the KndLinks tool writes).
+    if (!isInt(scales.data.ts)) throw new Error("KndLinks has no ts and the Standard Scales ts is not an integer to copy.");
+    ts = String(BigInt(String(scales.data.ts)) + 1500n);
+    result.linksTsSource = "copiedFromStandardScales";
+  }
+  result.updated = { ...links.data, linkedForms, ts };
+  result.updateBody = [{ collectionKey: links.collectionKey, jsonData: JSON.stringify(result.updated, null, 4).replace(/\n/g, "\r\n") }];
+  return result;
+}
+
+export function parseAdmitKeyspaceEntries(text, requireDate = true) {
+  const parsed = JSON.parse(text);
+  const list = Array.isArray(parsed) ? parsed : [parsed];
+  if (!list.length) throw new Error("The JSON array is empty.");
+  const seen = new Set();
+  return list.map((row, index) => {
+    const admitId = String(row?.admit_id ?? row?.admitId ?? "").trim();
+    const keyspaceId = String(row?.keyspace_id ?? row?.keyspaceId ?? "").trim();
+    const date = String(row?.date ?? row?.doc_date ?? row?.assessmentDate ?? "").trim().slice(0, 10);
+    if (!keyspaceId) throw new Error(`Row ${index + 1} needs keyspace_id.`);
+    if (requireDate && (!admitId || !/^\d{4}-\d{2}-\d{2}$/.test(date))) {
+      throw new Error(`Row ${index + 1} needs admit_id, keyspace_id and date (YYYY-MM-DD...).`);
+    }
+    if (seen.has(keyspaceId)) throw new Error(`Row ${index + 1}: keyspace_id ${keyspaceId} appears more than once.`);
+    seen.add(keyspaceId);
+    return { admitId, keyspaceId, date };
+  });
+}
+
+const BULK_STATUS_STYLES = {
+  pending: "bg-gray-100 text-gray-600",
+  ready: "bg-amber-100 text-amber-800",
+  noop: "bg-gray-100 text-gray-600",
+  error: "bg-red-100 text-red-700",
+  updated: "bg-emerald-100 text-emerald-800",
+  failed: "bg-red-100 text-red-700",
+  skipped: "bg-gray-100 text-gray-500",
+};
+const BULK_STATUS_LABELS = {
+  pending: "Pending",
+  ready: "Ready to update",
+  noop: "Nothing to update",
+  error: "Preview error",
+  updated: "Updated",
+  failed: "Update failed",
+  skipped: "Skipped",
+};
+
+const BULK_MODES = [
+  ["kndLinks", "Standard Scales + KndLinks"],
+  ["standardScales", "Standard Scales only"],
+  ["scalesToLinks", "Copy Standard Scales → KndLinks (no chart / date)"],
+];
+
+function BulkRemovedSubformCorrection({ baseUrl, buildHeaders, showProgressToast, initialMode = "kndLinks" }) {
+  const [input, setInput] = useState("");
+  const [mode, setMode] = useState(initialMode);
+  const usesLinks = mode !== "standardScales";
+  const usesChart = mode !== "scalesToLinks";
+  const [scalesKey, setScalesKey] = useState("clskldcmn_StandardScales_1_0");
+  const [linksKey, setLinksKey] = useState("clcmn_KndLinks_1_0");
+  const [rows, setRows] = useState(null);
+  const [phase, setPhase] = useState(null);
+  const [openRow, setOpenRow] = useState(null);
+  const [error, setError] = useState("");
+  const stopRef = useRef(false);
+  const running = phase !== null;
+
+  function reset() {
+    setRows(null);
+    setOpenRow(null);
+  }
+
+  function authError(headers) {
+    return headers.Authorization && headers.Cookie ? "" : "Set the Bearer token and cookie in Data Correction first.";
+  }
+
+  async function getJson(url, label, headers) {
+    const response = await executePostmanRequest({ method: "GET", url, headers });
+    if (response.status < 200 || response.status >= 300) {
+      const err = new Error(`${label} returned ${response.status} ${response.statusText || ""}`.trim());
+      err.status = response.status;
+      throw err;
+    }
+    return typeof response.body === "string" ? JSON.parse(response.body) : response.body;
+  }
+
+  async function handleFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setError("");
+    try {
+      setInput(await file.text());
+      reset();
+    } catch (err) {
+      setError(err.message || "Could not read JSON file.");
+    }
+  }
+
+  async function preparePreview() {
+    setError("");
+    let entries;
+    try {
+      entries = parseAdmitKeyspaceEntries(input, usesChart);
+    } catch (err) {
+      return setError(`Invalid input: ${err.message}`);
+    }
+    if (!scalesKey.trim() || (usesLinks && !linksKey.trim())) return setError("Data section keys are required.");
+    const headers = buildHeaders();
+    const missingAuth = authError(headers);
+    if (missingAuth) return setError(missingAuth);
+
+    stopRef.current = false;
+    setPhase("preview");
+    setOpenRow(null);
+    const next = entries.map((entry) => ({ ...entry, status: "pending" }));
+    setRows([...next]);
+    const chartCache = new Map();
+    for (const [index, entry] of entries.entries()) {
+      if (stopRef.current) {
+        for (let i = index; i < next.length; i++) next[i] = { ...next[i], status: "skipped", message: "Stopped" };
+        break;
+      }
+      let authFailed = false;
+      try {
+        if (!usesChart) {
+          const knd = await getJson(`${baseUrl}/cdocp/v1/${encodeURIComponent(entry.keyspaceId)}/docs`, "GET KND", headers);
+          const result = syncKndLinksFromScales(knd, entry.keyspaceId, scalesKey.trim(), linksKey.trim());
+          next[index] = {
+            ...entry,
+            status: result.updateBody ? "ready" : "noop",
+            candidates: result.candidates,
+            pushed: result.pushed,
+            alreadyLinked: result.alreadyLinked,
+            linksTsSource: result.linksTsSource,
+            message: result.candidates ? "" : "No Standard Scales linkedTemplates with keySpaceId and status",
+            updateBody: result.updateBody,
+          };
+          setRows([...next]);
+          showProgressToast("success", `Preview ${index + 1}/${entries.length}`, `${next.filter((row) => row.status === "ready").length} ready`);
+          if (index < entries.length - 1) await new Promise((resolve) => setTimeout(resolve, 100));
+          continue;
+        }
+        let docs = chartCache.get(entry.admitId);
+        if (!docs) {
+          const body = await getJson(`${baseUrl}/cdocp/v1/charts/${encodeURIComponent(entry.admitId)}//fields?n=forms`, "GET Chart", headers);
+          docs = Array.isArray(body) ? body : Array.isArray(body?.result) ? body.result : [body];
+          chartCache.set(entry.admitId, docs);
+        }
+        const knd = await getJson(`${baseUrl}/cdocp/v1/${encodeURIComponent(entry.keyspaceId)}/docs`, "GET KND", headers);
+        const result = mode === "kndLinks"
+          ? reconcileKndLinks(docs, knd, entry.date, entry.keyspaceId, scalesKey.trim(), linksKey.trim())
+          : reconcileStandardScales(docs, knd, entry.date, entry.keyspaceId, scalesKey.trim());
+        next[index] = {
+          ...entry,
+          status: result.updateBody ? "ready" : "noop",
+          formsCount: result.formsCount,
+          matches: result.matches,
+          unmatched: result.unmatched,
+          pushed: result.pushed || [],
+          alreadyLinked: result.alreadyLinked || [],
+          linksError: result.linksError || null,
+          linksTsSource: result.linksTsSource || null,
+          updateBody: result.updateBody,
+        };
+      } catch (err) {
+        authFailed = err.status === 401 || err.status === 403;
+        next[index] = { ...entry, status: "error", message: err.message || "Could not prepare correction." };
+      }
+      if (authFailed) {
+        for (let i = index + 1; i < next.length; i++) next[i] = { ...next[i], status: "skipped", message: "Skipped after authorization failure" };
+      }
+      setRows([...next]);
+      const ready = next.filter((row) => row.status === "ready").length;
+      const errors = next.filter((row) => row.status === "error").length;
+      showProgressToast(errors && !ready ? "error" : "success", `Preview ${index + 1}/${entries.length}`, `${ready} ready${errors ? ` · ${errors} error(s)` : ""}`);
+      if (authFailed) break;
+      if (index < entries.length - 1) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    setRows([...next]);
+    setPhase(null);
+  }
+
+  async function runUpdates() {
+    setError("");
+    const targets = rows.map((row, index) => ({ row, index })).filter(({ row }) => row.status === "ready");
+    if (!targets.length) return;
+    const headers = buildHeaders();
+    const missingAuth = authError(headers);
+    if (missingAuth) return setError(missingAuth);
+    if (!window.confirm(`Send UPDATE KND (PUT) for ${targets.length} keyspace(s) to ${baseUrl}?`)) return;
+
+    stopRef.current = false;
+    setPhase("update");
+    const next = [...rows];
+    for (const [position, { row, index }] of targets.entries()) {
+      if (stopRef.current) {
+        for (const { index: rest } of targets.slice(position)) next[rest] = { ...next[rest], status: "skipped", message: "Stopped before update" };
+        break;
+      }
+      let authFailed = false;
+      const url = `${baseUrl}/syncp/v1/knd/${encodeURIComponent(row.keyspaceId)}/comps`;
+      try {
+        const response = await executePostmanRequest({ method: "PUT", url, headers, body: JSON.stringify(row.updateBody) });
+        const ok = response.status >= 200 && response.status < 300;
+        authFailed = response.status === 401 || response.status === 403;
+        next[index] = {
+          ...row,
+          status: ok ? "updated" : "failed",
+          httpStatus: response.status,
+          message: ok ? "" : `UPDATE KND returned ${response.status} ${response.statusText || ""}`.trim(),
+          response: response.body,
+        };
+      } catch (err) {
+        next[index] = { ...row, status: "failed", message: err.message || "UPDATE KND request failed." };
+      }
+      if (authFailed) {
+        for (const { index: rest } of targets.slice(position + 1)) next[rest] = { ...next[rest], status: "skipped", message: "Skipped after authorization failure" };
+      }
+      setRows([...next]);
+      const done = next.filter((r) => r.status === "updated").length;
+      const failed = next.filter((r) => r.status === "failed").length;
+      showProgressToast(failed && !done ? "error" : "success", `${done}/${targets.length} updated`, `${position + 1}/${targets.length} processed${failed ? ` · ${failed} failed` : ""}`);
+      if (authFailed) break;
+      if (position < targets.length - 1) await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    setRows([...next]);
+    setPhase(null);
+  }
+
+  function downloadReport() {
+    const report = rows.map((row) => ({
+      admit_id: row.admitId,
+      keyspace_id: row.keyspaceId,
+      date: row.date,
+      status: row.status,
+      ...(usesChart ? { filled: (row.matches || []).map((m) => ({ templateId: m.templateId, keySpaceId: m.keySpaceId })) } : { candidates: row.candidates ?? null }),
+      ...(usesLinks ? { pushed: row.pushed || [], alreadyLinked: row.alreadyLinked || [], linksError: row.linksError || null } : {}),
+      unmatched: row.unmatched || [],
+      ...(row.linksTsSource ? { linksTsSource: row.linksTsSource } : {}),
+      ...(row.httpStatus ? { httpStatus: row.httpStatus } : {}),
+      ...(row.message ? { message: row.message } : {}),
+      ...(row.updateBody ? { updateBody: row.updateBody } : {}),
+    }));
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = `bulk_${mode}_correction_report.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  }
+
+  const counts = (rows || []).reduce((acc, row) => ({ ...acc, [row.status]: (acc[row.status] || 0) + 1 }), {});
+  const readyCount = counts.ready || 0;
+
+  return (
+    <div className="space-y-5">
+      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-4">
+        <h2 className="text-xl font-bold text-gray-900">Bulk Removed Subform Data Correction in KND</h2>
+        {usesChart ? (
+          <p className="text-sm text-gray-500">
+            Paste or upload a JSON array of <code className="bg-gray-100 px-1 rounded">{"{ admit_id, keyspace_id, date }"}</code>.
+            Step 1 fetches the chart forms and KND for every row and builds the payloads; nothing is sent. Step 2 sends UPDATE KND for every row that is ready.
+            Each chart is fetched once per admit ID.
+          </p>
+        ) : (
+          <p className="text-sm text-gray-500">
+            Paste or upload a JSON array of <code className="bg-gray-100 px-1 rounded">{"{ admit_id, keyspace_id }"}</code> (admit_id is only shown in the report).
+            Step 1 fetches the KND for every keyspace and copies each Standard Scales <code className="bg-gray-100 px-1 rounded">linkedTemplates</code> entry that has a <code className="bg-gray-100 px-1 rounded">keySpaceId</code> and <code className="bg-gray-100 px-1 rounded">status</code> into KndLinks <code className="bg-gray-100 px-1 rounded">linkedForms</code> when its templateId is missing there; nothing is sent.
+            Step 2 sends UPDATE KND (KndLinks section only) for every row that is ready.
+          </p>
+        )}
+        <div className="flex flex-wrap gap-4 text-sm">
+          {BULK_MODES.map(([value, label]) => (
+            <label key={value} className="flex items-center gap-2">
+              <input type="radio" name="bulk-correction-mode" checked={mode === value} disabled={running} onChange={() => { setMode(value); reset(); }} />
+              {label}
+            </label>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <label className="text-xs font-semibold text-gray-600">Standard Scales section key
+            <input value={scalesKey} disabled={running} onChange={(e) => { setScalesKey(e.target.value); reset(); }}
+              className="block w-full mt-1 px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm" />
+          </label>
+          {usesLinks && (
+            <label className="text-xs font-semibold text-gray-600">KndLinks section key
+              <input value={linksKey} disabled={running} onChange={(e) => { setLinksKey(e.target.value); reset(); }}
+                className="block w-full mt-1 px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm" />
+            </label>
+          )}
+        </div>
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-xs font-semibold text-gray-600">Entries JSON</span>
+            <label className="flex items-center gap-1 text-xs text-blue-700 cursor-pointer">
+              <FileUp className="w-3.5 h-3.5" /> Upload JSON file
+              <input type="file" accept=".json,application/json" className="hidden" disabled={running} onChange={handleFile} />
+            </label>
+          </div>
+          <textarea value={input} disabled={running} onChange={(e) => { setInput(e.target.value); reset(); }} rows={8}
+            placeholder={usesChart
+              ? '[\n  { "admit_id": "15468", "keyspace_id": "01M67NN5W2KDAWM761V4Z2H764", "date": "2026-10-27T00:00:00" }\n]'
+              : '[\n  { "admit_id": "15468", "keyspace_id": "01M67NN5W2KDAWM761V4Z2H764" }\n]'}
+            className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-xs" />
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <button onClick={preparePreview} disabled={running || !input.trim()}
+            className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-semibold disabled:opacity-50">
+            {phase === "preview" && <Loader2 className="w-4 h-4 animate-spin" />} 1. Prepare preview (read-only)
+          </button>
+          <button onClick={runUpdates} disabled={running || !readyCount}
+            className="flex items-center gap-2 px-4 py-2 bg-amber-500 text-white rounded-lg text-sm font-semibold hover:bg-amber-600 disabled:opacity-50">
+            {phase === "update" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} 2. Run UPDATE KND for {readyCount} ready
+          </button>
+          {running && (
+            <button onClick={() => { stopRef.current = true; }} className="flex items-center gap-2 px-4 py-2 bg-red-50 text-red-700 rounded-lg text-sm font-semibold">
+              <X className="w-4 h-4" /> Stop
+            </button>
+          )}
+          {rows && !running && (
+            <button onClick={downloadReport} className="flex items-center gap-2 px-4 py-2 bg-blue-50 text-blue-700 rounded-lg text-sm font-semibold">
+              <Download className="w-4 h-4" /> Download report
+            </button>
+          )}
+        </div>
+      </div>
+
+      {error && <ErrorBanner message={error} />}
+
+      {rows && (
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 space-y-3">
+          <div className="flex flex-wrap gap-2 text-xs">
+            <span className="px-2 py-1 rounded bg-gray-50 text-gray-700 font-semibold">{rows.length} row(s)</span>
+            {Object.entries(counts).map(([status, count]) => (
+              <span key={status} className={`px-2 py-1 rounded font-semibold ${BULK_STATUS_STYLES[status]}`}>{BULK_STATUS_LABELS[status]}: {count}</span>
+            ))}
+          </div>
+          <p className="text-xs text-gray-500">Each updated section&apos;s <code className="bg-gray-100 px-1 rounded">ts</code> is incremented by <strong>+1500</strong>{usesLinks ? " (a KndLinks section with no ts gets the Standard Scales ts + 1500)" : ""}. Running the preview again after an update shows those rows as &quot;Nothing to update&quot;.</p>
+          <div className="overflow-auto max-h-[36rem] border border-gray-200 rounded-lg">
+            <table className="w-full text-xs">
+              <thead className="bg-gray-50 sticky top-0">
+                <tr className="text-left text-gray-600">
+                  <th className="px-2 py-2">#</th>
+                  <th className="px-2 py-2">Admit</th>
+                  <th className="px-2 py-2">Keyspace</th>
+                  {usesChart && <th className="px-2 py-2">Date</th>}
+                  <th className="px-2 py-2">Status</th>
+                  <th className="px-2 py-2">{usesChart ? "Filled" : "In Scales"}</th>
+                  {usesLinks && <th className="px-2 py-2">Pushed</th>}
+                  <th className="px-2 py-2">Notes</th>
+                  <th className="px-2 py-2"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row, index) => {
+                  const notes = [
+                    row.message,
+                    row.linksError && `KndLinks not updated: ${row.linksError}`,
+                    row.alreadyLinked?.length ? `${row.alreadyLinked.length} already linked` : "",
+                    row.linksTsSource === "copiedFromStandardScales" ? "KndLinks had no ts: copied Standard Scales ts" : "",
+                    row.unmatched?.length ? `Unmatched: ${row.unmatched.map((u) => `${u.templateId || "(missing ID)"}: ${u.reason}`).join("; ")}` : "",
+                  ].filter(Boolean).join(" · ");
+                  return (
+                    <React.Fragment key={row.keyspaceId}>
+                      <tr className="border-t border-gray-100 align-top">
+                        <td className="px-2 py-1.5 text-gray-400">{index + 1}</td>
+                        <td className="px-2 py-1.5 font-mono">{row.admitId}</td>
+                        <td className="px-2 py-1.5 font-mono">{row.keyspaceId}</td>
+                        {usesChart && <td className="px-2 py-1.5 font-mono">{row.date}</td>}
+                        <td className="px-2 py-1.5">
+                          <span className={`px-2 py-0.5 rounded whitespace-nowrap ${BULK_STATUS_STYLES[row.status]}`}>
+                            {BULK_STATUS_LABELS[row.status]}{row.httpStatus ? ` (${row.httpStatus})` : ""}
+                          </span>
+                        </td>
+                        <td className="px-2 py-1.5">{usesChart ? (row.matches ? row.matches.length : "") : (row.candidates ?? "")}</td>
+                        {usesLinks && <td className="px-2 py-1.5">{row.pushed ? row.pushed.length : ""}</td>}
+                        <td className={`px-2 py-1.5 ${["error", "failed"].includes(row.status) ? "text-red-700" : "text-amber-700"}`}>{notes}</td>
+                        <td className="px-2 py-1.5">
+                          {row.updateBody && (
+                            <button onClick={() => setOpenRow(openRow === row.keyspaceId ? null : row.keyspaceId)} className="text-blue-700 whitespace-nowrap">
+                              {openRow === row.keyspaceId ? "Hide" : "Payload"}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                      {openRow === row.keyspaceId && row.updateBody && (
+                        <tr>
+                          <td colSpan={7 + (usesChart ? 1 : 0) + (usesLinks ? 1 : 0)} className="px-2 pb-2">
+                            <pre className="bg-gray-50 border border-gray-200 rounded-lg p-3 font-mono text-xs overflow-auto max-h-80">{JSON.stringify(row.updateBody, null, 2)}</pre>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function DataCorrection() {
+  const [expandedTool, setExpandedTool] = useState(null);
   const [method, setMethod] = useState("GET");
   const [url, setUrl] = useState(() => loadStored(STORAGE_KEYS.url));
   const [authToken, setAuthToken] = useState(() => loadStored(STORAGE_KEYS.authToken));
@@ -822,6 +2152,14 @@ export default function DataCorrection() {
   const [edepsAction, setEdepsAction] = useState("add");
   const [kndKeyField, setKndKeyField] = useState("");
   const [updateKndKeyField, setUpdateKndKeyField] = useState("");
+  // GET KND → DocHeader patient name correction
+  const [patientMasterText, setPatientMasterText] = useState("");
+  const [patientNameOut, setPatientNameOut] = useState(null);
+  // GET + UPDATE per record run: results live in a ref (36k+ rows); state only carries progress
+  const [pnRun, setPnRun] = useState(null);
+  const [pnConcurrency, setPnConcurrency] = useState(3);
+  const pnResultsRef = useRef([]);
+  const pnStopRef = useRef(false);
   const [kndComponent, setKndComponent] = useState("");
   const [bulkInputMode, setBulkInputMode] = useState({});
   const [rowEntries, setRowEntries] = useState({});
@@ -1003,6 +2341,24 @@ export default function DataCorrection() {
       return false;
     }
   }, [rawBody]);
+
+  // UPDATE KND raw bodies are [{ collectionKey, jsonData }] — surface the parsed
+  // jsonData so the PUT payload can be reviewed before sending.
+  const rawBodyParsedSections = useMemo(() => {
+    if (expandedCardId !== "updateKnd" || bodyMode !== "raw" || !rawBody.trim()) return null;
+    try {
+      const parsed = JSON.parse(rawBody.trim());
+      const list = Array.isArray(parsed) ? parsed : [parsed];
+      if (!list.length || !list.every((item) => item && typeof item === "object" && typeof item.collectionKey === "string" && typeof item.jsonData === "string")) return null;
+      return list.map((item) => {
+        let data = null;
+        try { data = JSON.parse(item.jsonData); } catch {}
+        return { collectionKey: item.collectionKey, data };
+      });
+    } catch {
+      return null;
+    }
+  }, [expandedCardId, bodyMode, rawBody]);
 
   // Warn when the wrapped envelope's collectionKey is empty or doesn't look
   // like <keyspace_id>.<componentKey> — UPDATE KND rejects it.
@@ -1673,6 +3029,158 @@ export default function DataCorrection() {
     } catch {}
   }
 
+  // GET KND → DocHeader: build UPDATE KND entries with patientName from the master list and ts + 1500
+  function buildPatientNameOutput(run, found, inputEntries, keyField) {
+    if (!keyField) {
+      setPatientNameOut({ run, error: "Choose the Keyspace ID field of the GET KND input first." });
+      return;
+    }
+    if (!patientMasterText.trim()) {
+      setPatientNameOut({ run, error: "Paste or upload the patient master list." });
+      return;
+    }
+    try {
+      const { byAdmit, duplicates } = parsePatientMasterList(patientMasterText);
+      const out = buildPatientNameUpdates(found, inputEntries, keyField, byAdmit, run.component);
+      setPatientNameOut({ run, ...out, masterCount: byAdmit.size, duplicates });
+      pushToast(
+        out.skipped.length ? "error" : "success",
+        "Patient name update",
+        `${out.updates.length} to update · ${out.unchanged.length} already correct · ${out.skipped.length} skipped`
+      );
+    } catch (err) {
+      setPatientNameOut({ run, error: `Patient master list: ${err.message}` });
+    }
+  }
+
+  // For each keyspace ID: one GET KND → for each requested component (the input's "component" field,
+  // else the card's component) → new patient name/ID + ts → UPDATE KND only when something changed.
+  // Every keyspace/component is logged as modified / no_change / skipped / failed. Safe to re-run:
+  // records already corrected come back as no_change and are not updated again.
+  async function runPatientNameCorrection(entries, keyField, fallbackComponent) {
+    if (!keyField) return pushToast("error", "Patient name update", "Choose the Keyspace ID field first.");
+    if (!patientMasterText.trim()) return pushToast("error", "Patient name update", "Paste or upload the patient master list.");
+    let byAdmit;
+    try {
+      byAdmit = parsePatientMasterList(patientMasterText).byAdmit;
+    } catch (err) {
+      return pushToast("error", "Patient master list", err.message);
+    }
+    // keyspace ID -> { admitId, components } in input order
+    const jobs = new Map();
+    let noComponent = 0;
+    for (const { item } of entries) {
+      if (!isPlainObject(item)) continue;
+      const id = item[keyField] == null ? "" : String(item[keyField]).trim();
+      if (!id) continue;
+      const component = String(item.component || fallbackComponent || "").trim();
+      if (!component) { noComponent++; continue; }
+      const job = jobs.get(id) || { id, admitId: null, components: new Set() };
+      job.components.add(component);
+      const admitId = item.admit_id ?? item.admitId;
+      if (admitId != null && !job.admitId) job.admitId = String(admitId).trim();
+      jobs.set(id, job);
+    }
+    if (noComponent) return pushToast("error", "Patient name update", `${noComponent} entries have no "component" — add it to the input or enter one on the card.`);
+    const list = [...jobs.values()];
+    if (!list.length) return pushToast("error", "Patient name update", "No keyspace IDs in the input.");
+    const unmapped = [...new Set(list.flatMap((j) => [...j.components]))].filter((c) => !PATIENT_FIELD_MAP[c]);
+    if (unmapped.length) return pushToast("error", "Patient name update", `Not in the patient field map: ${unmapped.join(", ")}`);
+    const total = list.reduce((n, j) => n + j.components.size, 0);
+    const getCard = CARDS.find((c) => c.id === "getKnd");
+    const updateCard = CARDS.find((c) => c.id === "updateKnd");
+    const headers = buildHeaders();
+    const counts = { modified: 0, no_change: 0, skipped: 0, failed: 0 };
+    pnResultsRef.current = [];
+    pnStopRef.current = false;
+    const startedAt = Date.now();
+    let done = 0;
+    setPnRun({ running: true, total, done: 0, counts: { ...counts }, startedAt });
+
+    const record = (r) => {
+      pnResultsRef.current.push(r);
+      counts[r.result]++;
+    };
+
+    async function processOne(job) {
+      const { id, admitId } = job;
+      const components = [...job.components];
+      const getUrl = `${baseUrl}/${buildPath(getCard, { id })}`;
+      let res;
+      try {
+        res = await executePostmanRequest({ method: "GET", url: getUrl, headers, body: null });
+      } catch (err) {
+        components.forEach((component) => record({ keyspace_id: id, component, admit_id: admitId, result: "failed", reason: `GET failed: ${err.message}` }));
+        return;
+      }
+      if (!(res.status >= 200 && res.status < 300)) {
+        components.forEach((component) => record({ keyspace_id: id, component, admit_id: admitId, result: "failed", reason: `GET ${res.status} ${res.statusText || ""}`.trim() }));
+        return;
+      }
+      for (const component of components) {
+        const sections = matchComponentSections(res.body, component);
+        if (!sections.length) {
+          record({ keyspace_id: id, component, admit_id: admitId, result: "skipped", reason: `No ${component} section in the KND` });
+          continue;
+        }
+        for (const section of sections) {
+          const r = patientNameUpdateFor(id, section.d, admitId, byAdmit, component);
+          if (r.result !== "modified") {
+            record(r);
+            continue;
+          }
+          const { d, ...info } = r;
+          try {
+            const body = cardBody(updateCard, { keyspace_id: id, d }, id);
+            const upd = await executePostmanRequest({ method: updateCard.method, url: `${baseUrl}/${buildPath(updateCard, { id })}`, headers, body });
+            if (upd.status >= 200 && upd.status < 300) record({ ...info, update_status: upd.status });
+            else record({ ...info, result: "failed", reason: `UPDATE ${upd.status} ${upd.statusText || ""}`.trim(), update_status: upd.status });
+          } catch (err) {
+            record({ ...info, result: "failed", reason: `UPDATE failed: ${err.message}` });
+          }
+        }
+      }
+    }
+
+    let next = 0;
+    let jobsDone = 0;
+    const workers = Array.from({ length: Math.max(1, Math.min(10, Number(pnConcurrency) || 1)) }, async () => {
+      while (!pnStopRef.current && next < list.length) {
+        const job = list[next++];
+        await processOne(job);
+        done += job.components.size;
+        jobsDone++;
+        if (jobsDone % 5 === 0 || next >= list.length) {
+          setPnRun((prev) => ({ ...prev, done, counts: { ...counts } }));
+        }
+      }
+    });
+    await Promise.all(workers);
+    const stopped = pnStopRef.current;
+    setPnRun({ running: false, stopped, total, done, counts: { ...counts }, startedAt, finishedAt: Date.now() });
+    pushToast(
+      counts.failed ? "error" : "success",
+      `Patient name update ${stopped ? "stopped" : "finished"}`,
+      `${counts.modified} modified · ${counts.no_change} no change · ${counts.skipped} skipped · ${counts.failed} failed (${done}/${total})`
+    );
+  }
+
+  function downloadPatientRunResults(filter) {
+    const rows = filter === "leftovers"
+      ? pnResultsRef.current.filter((r) => r.leftovers?.length)
+      : filter ? pnResultsRef.current.filter((r) => r.result === filter) : pnResultsRef.current;
+    downloadJson(rows, `patient_name_update_${filter || "all"}_results.json`);
+  }
+
+  function handlePatientMasterFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => { setPatientMasterText(String(reader.result || "")); setPatientNameOut(null); };
+    reader.readAsText(file);
+  }
+
   // Maps a dataSection component name to the UPDATE Chart field + extractor for the data array
   const SECTION_FIELD_MAP = [
     { match: "DiagnosisRecord", field: "diagnosis", pick: (d) => d?.diagnosis },
@@ -1704,10 +3212,20 @@ export default function DataCorrection() {
     setExpandedCardId(cardId);
   }
 
+  // Prefill UPDATE KND from a correction tool preview, then redirect to the card
+  function sendToolPayloadToKnd(keyspaceId, updateBody, parsedList) {
+    sendToUpdate("updateKnd", { id: keyspaceId }, parsedList);
+    setBodyMode("raw");
+    setRawBody(JSON.stringify(updateBody, null, 2));
+    getReturnState.current = { tool: expandedTool };
+  }
+
   function backFromCard(cardId) {
     const previous = getReturnState.current;
     getReturnState.current = null;
-    if (previous && ["updateChart", "updateKnd"].includes(cardId)) {
+    if (previous?.tool) {
+      setExpandedCardId(null);
+    } else if (previous && ["updateChart", "updateKnd"].includes(cardId)) {
       setResponse(previous.response);
       setResponseTab(previous.responseTab);
       setSectionSel(previous.sectionSel);
@@ -2227,6 +3745,24 @@ export default function DataCorrection() {
                 <AlertCircle className="w-3.5 h-3.5" /> Invalid JSON — will be sent as raw text.
               </p>
             )}
+            {rawBodyParsedSections && (
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-gray-600">
+                  Parsed jsonData for the PUT request — each section&apos;s <code className="bg-gray-100 px-1 rounded">ts</code> must be incremented by <strong>+1500</strong>.
+                </p>
+                {rawBodyParsedSections.map((section) => (
+                  <details key={section.collectionKey} className="border border-gray-200 rounded-lg bg-gray-50">
+                    <summary className="px-3 py-2 text-xs font-mono text-gray-700 cursor-pointer select-none">
+                      {section.collectionKey}
+                      {section.data?.ts != null && <span className="ml-2 text-emerald-700">ts: {String(section.data.ts)}</span>}
+                    </summary>
+                    <pre className="px-3 pb-3 text-xs font-mono text-gray-700 overflow-auto max-h-80">
+                      {section.data === null ? "(jsonData is not valid JSON)" : JSON.stringify(section.data, null, 2)}
+                    </pre>
+                  </details>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -2498,6 +4034,32 @@ export default function DataCorrection() {
 
         <ErrorBanner message={error} />
 
+        <section className="space-y-3">
+          <h3 className="text-lg font-bold text-gray-900 flex items-center gap-2"><Database className="w-5 h-5 text-emerald-600" /> Tools</h3>
+          <div className="flex flex-wrap gap-3">
+            <button onClick={() => setExpandedTool("standardScales")}
+              className="w-full sm:w-96 bg-white rounded-xl border border-gray-200 shadow-sm p-4 text-left hover:border-emerald-300 hover:shadow-md transition-all">
+              <span className="text-sm font-semibold text-gray-800">Removed Subform Data Correction in KND for Standard Scales</span>
+              <span className="block text-xs text-gray-500 mt-2">Fetch chart forms and Standard Scales KND, then prepare a reviewable update payload.</span>
+            </button>
+            <button onClick={() => setExpandedTool("kndLinks")}
+              className="w-full sm:w-96 bg-white rounded-xl border border-gray-200 shadow-sm p-4 text-left hover:border-emerald-300 hover:shadow-md transition-all">
+              <span className="text-sm font-semibold text-gray-800">Removed Subform Data Correction in KND for KndLinks</span>
+              <span className="block text-xs text-gray-500 mt-2">Fill Standard Scales keyspace IDs and push them into KndLinks linkedForms.</span>
+            </button>
+            <button onClick={() => setExpandedTool("bulkRemovedSubform")}
+              className="w-full sm:w-96 bg-white rounded-xl border border-gray-200 shadow-sm p-4 text-left hover:border-emerald-300 hover:shadow-md transition-all">
+              <span className="text-sm font-semibold text-gray-800">Bulk Removed Subform Data Correction (Standard Scales / KndLinks)</span>
+              <span className="block text-xs text-gray-500 mt-2">Upload admit_id / keyspace_id / date JSON, preview every row, then run all UPDATE KND calls at once.</span>
+            </button>
+            <button onClick={() => setExpandedTool("bulkScalesToLinks")}
+              className="w-full sm:w-96 bg-white rounded-xl border border-gray-200 shadow-sm p-4 text-left hover:border-emerald-300 hover:shadow-md transition-all">
+              <span className="text-sm font-semibold text-gray-800">Bulk Copy Standard Scales → KndLinks linkedForms</span>
+              <span className="block text-xs text-gray-500 mt-2">Upload admit_id / keyspace_id JSON. Copies Standard Scales linked templates with keySpaceId and status into KndLinks when missing.</span>
+            </button>
+          </div>
+        </section>
+
         {/* Quick action cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
           {CARDS.map((card) => {
@@ -2671,6 +4233,50 @@ export default function DataCorrection() {
         {response && renderResponseCard(response)}
       </div>
 
+      {expandedTool === "standardScales" && (
+        <div className="fixed inset-0 z-40 bg-gray-50 overflow-auto">
+          <div className="max-w-6xl mx-auto p-8 space-y-5">
+            <button onClick={() => setExpandedTool(null)} className="flex items-center gap-2 text-sm text-gray-600 hover:text-emerald-700">
+              <ArrowLeft className="w-4 h-4" /> Back to Data Correction
+            </button>
+            <RemovedSubformStandardScales baseUrl={baseUrl} authToken={authToken} cookie={cookie} onSendToKnd={sendToolPayloadToKnd} />
+          </div>
+        </div>
+      )}
+
+      {expandedTool === "kndLinks" && (
+        <div className="fixed inset-0 z-40 bg-gray-50 overflow-auto">
+          <div className="max-w-6xl mx-auto p-8 space-y-5">
+            <button onClick={() => setExpandedTool(null)} className="flex items-center gap-2 text-sm text-gray-600 hover:text-emerald-700">
+              <ArrowLeft className="w-4 h-4" /> Back to Data Correction
+            </button>
+            <RemovedSubformKndLinks baseUrl={baseUrl} authToken={authToken} cookie={cookie} onSendToKnd={sendToolPayloadToKnd} />
+          </div>
+        </div>
+      )}
+
+      {expandedTool === "bulkRemovedSubform" && (
+        <div className="fixed inset-0 z-40 bg-gray-50 overflow-auto">
+          <div className="max-w-7xl mx-auto p-8 space-y-5">
+            <button onClick={() => setExpandedTool(null)} className="flex items-center gap-2 text-sm text-gray-600 hover:text-emerald-700">
+              <ArrowLeft className="w-4 h-4" /> Back to Data Correction
+            </button>
+            <BulkRemovedSubformCorrection baseUrl={baseUrl} buildHeaders={buildHeaders} showProgressToast={showMetadataProgressToast} />
+          </div>
+        </div>
+      )}
+
+      {expandedTool === "bulkScalesToLinks" && (
+        <div className="fixed inset-0 z-40 bg-gray-50 overflow-auto">
+          <div className="max-w-7xl mx-auto p-8 space-y-5">
+            <button onClick={() => setExpandedTool(null)} className="flex items-center gap-2 text-sm text-gray-600 hover:text-emerald-700">
+              <ArrowLeft className="w-4 h-4" /> Back to Data Correction
+            </button>
+            <BulkRemovedSubformCorrection baseUrl={baseUrl} buildHeaders={buildHeaders} showProgressToast={showMetadataProgressToast} initialMode="scalesToLinks" />
+          </div>
+        </div>
+      )}
+
       {/* Expanded card page */}
       {expandedCardId === "kndMetadataEvent" && (
         <div className="fixed inset-0 z-40 bg-gray-50 overflow-auto">
@@ -2682,7 +4288,36 @@ export default function DataCorrection() {
           </div>
         </div>
       )}
-      {expandedCardId && expandedCardId !== "kndMetadataEvent" && (() => {
+      {expandedCardId === "ordDateChange" && (
+        <div className="fixed inset-0 z-40 bg-gray-50 overflow-auto">
+          <div className="max-w-4xl mx-auto p-8 space-y-5">
+            <button onClick={() => setExpandedCardId(null)} className="flex items-center gap-2 text-sm text-gray-600 hover:text-emerald-700">
+              <ArrowLeft className="w-4 h-4" /> Back to Data Correction
+            </button>
+            <UpdateKndMetadataEvent
+              baseUrl={baseUrl}
+              authToken={authToken}
+              cookie={cookie}
+              showProgressToast={showMetadataProgressToast}
+              event="evt_ord_date_change"
+              title="Order Date Change (KND event)"
+              submitLabel="Fire order date change"
+              defaultData={'{\n  "doc_date": "2026-11-17T11:33:00.000Z",\n  "bp_change_required": "false"\n}'}
+            />
+          </div>
+        </div>
+      )}
+      {expandedCardId === "ordNameChange" && (
+        <div className="fixed inset-0 z-40 bg-gray-50 overflow-auto">
+          <div className="max-w-4xl mx-auto p-8 space-y-5">
+            <button onClick={() => setExpandedCardId(null)} className="flex items-center gap-2 text-sm text-gray-600 hover:text-emerald-700">
+              <ArrowLeft className="w-4 h-4" /> Back to Data Correction
+            </button>
+            <OrderNameChange baseUrl={baseUrl} authToken={authToken} cookie={cookie} showProgressToast={showMetadataProgressToast} />
+          </div>
+        </div>
+      )}
+      {expandedCardId && !["kndMetadataEvent", "ordDateChange", "ordNameChange"].includes(expandedCardId) && (() => {
         const card = CARDS.find((c) => c.id === expandedCardId);
         if (!card) return null;
         const Icon = card.icon;
@@ -2722,7 +4357,7 @@ export default function DataCorrection() {
                   <button
                     onClick={() => backFromCard(card.id)}
                     className="p-2 bg-white border border-gray-300 rounded-lg text-gray-600 hover:bg-gray-50 hover:text-emerald-700 transition-colors"
-                    title={getReturnState.current && ["updateChart", "updateKnd"].includes(card.id) ? `Back to ${CARDS.find((c) => c.id === getReturnState.current.cardId)?.title}` : "Back to Data Correction"}
+                    title={getReturnState.current?.tool ? "Back to correction preview" : getReturnState.current && ["updateChart", "updateKnd"].includes(card.id) ? `Back to ${CARDS.find((c) => c.id === getReturnState.current.cardId)?.title}` : "Back to Data Correction"}
                   >
                     <ArrowLeft className="w-4 h-4" />
                   </button>
@@ -3173,6 +4808,155 @@ export default function DataCorrection() {
                 </div>
               )}
 
+              {/* GET KND — patient name / ID correction */}
+              {isKnd && inputMode === "json" && (() => {
+                const pn = run && patientNameOut?.run === run ? patientNameOut : null;
+                const pnRunning = !!pnRun?.running;
+                const elapsedMin = pnRun ? (((pnRun.finishedAt || Date.now()) - pnRun.startedAt) / 60000).toFixed(1) : 0;
+                return (
+                  <div className="bg-white rounded-xl border border-amber-200 shadow-sm overflow-hidden">
+                    <div className="px-5 py-3 border-b border-amber-200 bg-amber-50">
+                      <h3 className="text-sm font-semibold text-gray-800">Patient name / ID update</h3>
+                      <p className="text-xs text-gray-500 mt-0.5">
+                        Input: <code>[{"{ keyspace_id, component, admit_id }"}]</code> (no <code>component</code> → the component above is used).
+                        Sets the component's patient name / ID fields from the patient master list (matched on <code>admit_id</code>) in the
+                        same format the component writes them, and adds {PATIENT_TS_BUMP_MS} ms to <code>ts</code>.
+                        <strong> Run GET + UPDATE</strong> does one GET per keyspace ID and calls UPDATE KND only for components that changed.
+                        Supports {Object.keys(PATIENT_FIELD_MAP).length} components.
+                      </p>
+                    </div>
+                    <div className="p-5 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-semibold text-gray-600" htmlFor="patient-master-list">
+                          Patient master list (JSON array of {"{ admit_id, profile: { d: { firstName, lastName, patientId } } }"})
+                        </label>
+                        <label className="flex items-center gap-1 text-xs text-emerald-700 hover:text-emerald-900 cursor-pointer">
+                          <Upload className="w-3.5 h-3.5" /> Upload file
+                          <input type="file" accept=".json,application/json" className="hidden" onChange={handlePatientMasterFile} />
+                        </label>
+                      </div>
+                      <textarea
+                        id="patient-master-list"
+                        value={patientMasterText}
+                        onChange={(e) => { setPatientMasterText(e.target.value); setPatientNameOut(null); }}
+                        rows={6}
+                        spellCheck={false}
+                        placeholder='[{ "admit_id": "12728", "profile": { "d": { "firstName": "Henry", "lastName": "Ronald", "patientId": "K101245-HH" } } }]'
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-xs focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-none"
+                      />
+                      <div className="flex items-center gap-3 flex-wrap">
+                        <label className="text-xs text-gray-600 flex items-center gap-2">
+                          Parallel records
+                          <input
+                            type="number" min={1} max={10} value={pnConcurrency} disabled={pnRunning}
+                            onChange={(e) => setPnConcurrency(e.target.value)}
+                            className="w-16 px-2 py-1 border border-gray-300 rounded text-xs"
+                          />
+                        </label>
+                        {!pnRunning ? (
+                          <button
+                            onClick={() => runPatientNameCorrection(bulk.entries, kndField.field, kndComponent.trim())}
+                            disabled={running}
+                            className="px-4 py-2 bg-amber-600 text-white rounded-lg text-sm font-medium hover:bg-amber-700 disabled:opacity-50"
+                          >
+                            Run GET + UPDATE ({kndResolved?.entries.length ?? 0} keyspace IDs)
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => { pnStopRef.current = true; }}
+                            className="px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-medium hover:bg-red-700"
+                          >
+                            Stop
+                          </button>
+                        )}
+                        {componentOut && componentOut.found.length > 0 && PATIENT_FIELD_MAP[run.component] && !pnRunning && (
+                          <button
+                            onClick={() => buildPatientNameOutput(run, componentOut.found, bulk.entries, kndField.field)}
+                            className="px-4 py-2 border border-amber-600 text-amber-700 rounded-lg text-sm font-medium hover:bg-amber-50"
+                          >
+                            Build update JSON from GET output
+                          </button>
+                        )}
+                      </div>
+                      {pnRun && (
+                        <div className="space-y-2 p-3 bg-gray-50 border border-gray-200 rounded-lg">
+                          <div className="w-full h-2 bg-gray-200 rounded">
+                            <div className="h-2 bg-amber-500 rounded" style={{ width: `${pnRun.total ? (pnRun.done / pnRun.total) * 100 : 0}%` }} />
+                          </div>
+                          <p className="text-xs text-gray-700">
+                            {pnRun.running ? "Running" : pnRun.stopped ? "Stopped" : "Finished"} · {pnRun.done}/{pnRun.total} · {elapsedMin} min
+                            {" · "}<span className="text-emerald-600 font-medium">{pnRun.counts.modified} modified</span>
+                            {" · "}{pnRun.counts.no_change} no change
+                            {" · "}<span className="text-amber-600">{pnRun.counts.skipped} skipped</span>
+                            {" · "}<span className="text-red-500">{pnRun.counts.failed} failed</span>
+                          </p>
+                          <div className="flex items-center gap-3 flex-wrap">
+                            {[["", "All results"], ["modified", "Modified"], ["no_change", "No change"], ["skipped", "Skipped"], ["failed", "Failed"], ["leftovers", "Old name/ID still present"]].map(([f, label]) => (
+                              <button
+                                key={label}
+                                onClick={() => downloadPatientRunResults(f)}
+                                className="flex items-center gap-1 text-xs text-emerald-700 hover:text-emerald-900"
+                              >
+                                <Download className="w-3.5 h-3.5" /> {label}
+                              </button>
+                            ))}
+                          </div>
+                          <p className="text-[11px] text-gray-500">
+                            Downloads work during the run too. Re-running is safe: already-corrected records come back as "no change" and are not updated again.
+                            Keep this tab open until it finishes — results are kept in the page only.
+                          </p>
+                        </div>
+                      )}
+                      {pn?.error && <p className="text-xs text-red-600">{pn.error}</p>}
+                      {pn && !pn.error && (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-3 flex-wrap">
+                            <p className="text-xs text-gray-600">
+                              <span className="text-emerald-600 font-medium">{pn.updates.length} to update</span>
+                              {" · "}{pn.unchanged.length} already correct
+                              {pn.skipped.length > 0 && <span className="text-red-500"> · {pn.skipped.length} skipped</span>}
+                              {" · "}{pn.masterCount} patients in master list
+                              {pn.duplicates.length > 0 && <span className="text-amber-600"> · duplicate admit_id in master list (last one used): {pn.duplicates.join(", ")}</span>}
+                            </p>
+                            <div className="flex items-center gap-3">
+                              <button
+                                onClick={() => copyValue(pn.updates, "patient-name-updates")}
+                                className="flex items-center gap-1 text-xs text-emerald-700 hover:text-emerald-900"
+                              >
+                                {copiedResultKey === "patient-name-updates" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                                {copiedResultKey === "patient-name-updates" ? "Copied" : "Copy"}
+                              </button>
+                              <button
+                                onClick={() => downloadJson(pn.updates, `${run.component}_patient_name_update.json`)}
+                                className="flex items-center gap-1 text-xs text-emerald-700 hover:text-emerald-900"
+                              >
+                                <Download className="w-3.5 h-3.5" /> Download update JSON
+                              </button>
+                              {pn.skipped.length > 0 && (
+                                <button
+                                  onClick={() => downloadJson(pn.skipped, `${run.component}_patient_name_skipped.json`)}
+                                  className="flex items-center gap-1 text-xs text-red-600 hover:text-red-800"
+                                >
+                                  <Download className="w-3.5 h-3.5" /> Download skipped
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          {pn.updates.length > COMPONENT_PREVIEW_LIMIT && (
+                            <p className="text-[11px] text-amber-700">
+                              Showing first {COMPONENT_PREVIEW_LIMIT} of {pn.updates.length} — use Copy or Download for the full output.
+                            </p>
+                          )}
+                          <pre className="bg-gray-900 text-gray-100 p-4 text-[11px] font-mono overflow-auto max-h-[480px] whitespace-pre-wrap break-all rounded-lg">
+                            {JSON.stringify(pn.updates.slice(0, COMPONENT_PREVIEW_LIMIT), null, 2)}
+                          </pre>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* Results */}
               {run && run.results.length > 0 && (
                 <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
@@ -3197,6 +4981,19 @@ export default function DataCorrection() {
                             <button onClick={() => downloadEventResults(run.results, true)} className="text-xs text-emerald-700 hover:text-emerald-900">Download successes</button>
                             <button onClick={() => downloadEventResults(run.results, false)} className="text-xs text-red-600 hover:text-red-800">Download failures</button>
                           </>
+                        )}
+                        {isGet && (
+                          <button
+                            onClick={() => downloadJson(
+                              run.results.map((r) => (r.ok
+                                ? { id: r.id, response: r.sections ?? r.response }
+                                : { id: r.id, status: r.status, error: r.error || `${r.status} ${r.statusText || ""}` })),
+                              `${card.id}_output.json`
+                            )}
+                            className="flex items-center gap-1 text-xs text-emerald-700 hover:text-emerald-900"
+                          >
+                            <Download className="w-3.5 h-3.5" /> Download all
+                          </button>
                         )}
                         <button
                           onClick={() => setBulkRuns((prev) => ({ ...prev, [card.id]: null }))}

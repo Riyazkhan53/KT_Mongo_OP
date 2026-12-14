@@ -199,10 +199,17 @@ export function updateKndComponent({ baseUrl, authToken, cookie, componentKey, e
   });
 }
 
-export function fireKndMetadataEvent({ baseUrl, authToken, sessionId, keyspaceIds, data }) {
+export function fireKndMetadataEvent({ baseUrl, authToken, sessionId, keyspaceIds, data, event }) {
   return request("/tools/fire-knd-metadata-event", {
     method: "POST",
-    body: JSON.stringify({ baseUrl, authToken, sessionId, keyspaceIds, data }),
+    body: JSON.stringify({ baseUrl, authToken, sessionId, keyspaceIds, data, event }),
+  });
+}
+
+export function ordUtilityDataCorrection({ baseUrl, authToken, sessionId, keyspaceIds, dataCorrectionType, purpose }) {
+  return request("/tools/ord-data-correction", {
+    method: "POST",
+    body: JSON.stringify({ baseUrl, authToken, sessionId, keyspaceIds, dataCorrectionType, purpose }),
   });
 }
 

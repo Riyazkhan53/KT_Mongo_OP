@@ -1777,7 +1777,7 @@ app.post("/api/tools/update-knd-component", async (req, res) => {
 });
 
 app.post("/api/tools/fire-knd-metadata-event", async (req, res) => {
-  const { baseUrl, authToken, sessionId, keyspaceIds, data } = req.body;
+  const { baseUrl, authToken, sessionId, keyspaceIds, data, event } = req.body;
   let origin;
   try {
     const url = new URL(String(baseUrl || "https://mjhs.kantimehealth.net"));
@@ -1824,6 +1824,10 @@ app.post("/api/tools/fire-knd-metadata-event", async (req, res) => {
   if (!data || typeof data !== "object" || Array.isArray(data) || !Object.keys(data).length) {
     return res.status(400).json({ error: "data must be a nonempty JSON object" });
   }
+  const eventName = event === undefined || event === null ? "evt_knd_metadata_updated" : String(event).trim();
+  if (!/^[A-Za-z0-9_:.\-]{1,100}$/.test(eventName)) {
+    return res.status(400).json({ error: "event must be a nonempty event name" });
+  }
 
   const results = [];
   const failed = [];
@@ -1838,7 +1842,92 @@ app.post("/api/tools/fire-knd-metadata-event", async (req, res) => {
       const response = await fetch(`${origin}/phx/api/cmply/v2/knd/${encodeURIComponent(id)}`, {
         method: "POST",
         headers,
-        body: JSON.stringify({ event: "evt_knd_metadata_updated", data }),
+        body: JSON.stringify({ event: eventName, data }),
+        redirect: "error",
+      });
+      const body = (await response.text()).slice(0, 300);
+      (response.ok ? results : failed).push({ id, status: response.status, body });
+      if (response.status === 401 || response.status === 403) {
+        for (const remaining of ids.slice(index + 1)) failed.push({ id: remaining, error: "Skipped after authorization failure" });
+        break;
+      }
+    } catch (err) {
+      failed.push({ id, error: err.message });
+    }
+  }
+  return res.json({ success: failed.length === 0, updated: results.length, failedCount: failed.length, results, failed });
+});
+
+// ─── POST /api/tools/ord-data-correction  — POST cmply/v1/ord/utility/data-corrections per keyspace ID ─
+app.post("/api/tools/ord-data-correction", async (req, res) => {
+  const { baseUrl, authToken, sessionId, keyspaceIds, dataCorrectionType, purpose } = req.body;
+  let origin;
+  try {
+    const url = new URL(String(baseUrl || "https://mjhs.kantimehealth.net"));
+    if (url.protocol !== "https:" || !url.hostname.endsWith(".kantimehealth.net") || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+      return res.status(400).json({ error: "Use an HTTPS KanTime instance base URL" });
+    }
+    origin = url.origin;
+  } catch {
+    return res.status(400).json({ error: "Invalid instance base URL" });
+  }
+  if (!authToken || !String(authToken).trim() || !sessionId || !String(sessionId).trim()) {
+    return res.status(400).json({ error: "Bearer token and kt_session_id are required" });
+  }
+  if (/[\r\n]/.test(String(authToken)) || !/^[A-Za-z0-9_-]+$/.test(String(sessionId).trim())) {
+    return res.status(400).json({ error: "Invalid token or kt_session_id format" });
+  }
+  const correctionType = String(dataCorrectionType || "").trim();
+  if (!/^[A-Za-z0-9_.\-]{1,100}$/.test(correctionType)) {
+    return res.status(400).json({ error: "dataCorrectionType must be a nonempty type name" });
+  }
+  const purposeVal = purpose === undefined || purpose === null ? "ord.poc" : String(purpose).trim();
+  if (!/^[A-Za-z0-9_.\-]{1,100}$/.test(purposeVal)) {
+    return res.status(400).json({ error: "purpose must be a nonempty value" });
+  }
+  if (!keyspaceIds || (typeof keyspaceIds !== "string" && !Array.isArray(keyspaceIds))) {
+    return res.status(400).json({ error: "Provide one or more keyspace IDs" });
+  }
+
+  let entries = keyspaceIds;
+  if (typeof entries === "string") {
+    const text = entries.trim();
+    if (text.startsWith("[")) {
+      try {
+        entries = JSON.parse(text);
+      } catch {
+        return res.status(400).json({ error: "Invalid keyspace ID JSON array" });
+      }
+    } else {
+      entries = text.split(/[,\r\n]+/);
+    }
+  }
+  if (!Array.isArray(entries) || !entries.length) {
+    return res.status(400).json({ error: "Provide a nonempty array of keyspace IDs" });
+  }
+  const ids = entries.map((entry) => {
+    const id = typeof entry === "string" ? entry : entry && (entry.id || entry.keyspace_id);
+    return typeof id === "string" ? id.trim() : "";
+  });
+  if (ids.some((id) => !id) || new Set(ids).size !== ids.length) {
+    return res.status(400).json({ error: "Each keyspace ID must be a unique nonempty string" });
+  }
+
+  const results = [];
+  const failed = [];
+  const headers = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${String(authToken).trim().replace(/^Bearer\s+/i, "")}`,
+    Cookie: `kt_session_id=${String(sessionId).trim()}`,
+  };
+  const endpoint = `${origin}/phx/api/cmply/v1/ord/utility/data-corrections?purpose=${encodeURIComponent(purposeVal)}`;
+  for (const [index, id] of ids.entries()) {
+    if (index) await new Promise((resolve) => setTimeout(resolve, 200));
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ DataCorrectionType: correctionType, keyspaceids: id }),
         redirect: "error",
       });
       const body = (await response.text()).slice(0, 300);
