@@ -9,6 +9,7 @@ import RuleBuilder from "../components/tools/RuleBuilder";
 import ExcelToJsonConverter from "../components/tools/ExcelToJsonConverter";
 import JsonStringifier from "../components/tools/JsonStringifier";
 import JiraTicketGenerator from "../components/tools/JiraTicketGenerator";
+import OasisCmsValidator from "../components/tools/OasisCmsValidator";
 
 const TABS = [
   { id: "json-excel", label: "JSON Excel Extractor" },
@@ -20,6 +21,7 @@ const TABS = [
   { id: "json-stringifier", label: "JSON Stringifier" },
   { id: "jira-ticket", label: "Jira Ticket Generator" },
   { id: "remove-duplicates", label: "Remove Duplicates" },
+  { id: "cms-validator", label: "Mock CMS Validation" },
 ];
 
 export default function Tools() {
@@ -61,6 +63,7 @@ export default function Tools() {
       {activeTab === "json-stringifier" && <JsonStringifier />}
       {activeTab === "jira-ticket" && <JiraTicketGenerator />}
       {activeTab === "remove-duplicates" && <RemoveDuplicates />}
+      {activeTab === "cms-validator" && <OasisCmsValidator />}
     </div>
   );
 }
