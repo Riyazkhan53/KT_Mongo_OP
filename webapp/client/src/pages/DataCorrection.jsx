@@ -134,6 +134,41 @@ function resolveChartRequest(body) {
   return { noCarePeriod: true, body: JSON.stringify({ jsonData: list[0].jsonData }, null, 4) };
 }
 
+// Bulk UPDATE Chart bodies may hold wrappers as { collectionKey, period, jsonData: {...} }:
+// an object jsonData is stringified, and a period / care period ID becomes subDocPathParams.
+const CHART_PERIOD_KEYS = ["period", "carePeriodId", "care_period_id", "episodeId", "episode_id", "EpisodeId"];
+
+function normalizeChartBody(body, { periodKey = "EpisodeId", indent = 4, lineEnding = "\\r\\n" } = {}) {
+  if (typeof body !== "string") return body;
+  let parsed;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return body;
+  }
+  const isWrapper = (w) => w && typeof w === "object" && !Array.isArray(w);
+  const list = Array.isArray(parsed) ? parsed : [parsed];
+  const needsWork = list.some((w) => isWrapper(w) &&
+    ((w.jsonData && typeof w.jsonData === "object") || CHART_PERIOD_KEYS.some((k) => k in w)));
+  if (!needsWork) return body;
+  const eol = lineEnding === "\\r\\n" ? "\r\n" : "\n";
+  const key = (periodKey || "").trim() || "EpisodeId";
+  const out = list.map((w) => {
+    if (!isWrapper(w)) return w;
+    const next = { ...w };
+    if (next.jsonData && typeof next.jsonData === "object") {
+      next.jsonData = JSON.stringify(next.jsonData, null, Number(indent) || 4).split("\n").join(eol);
+    }
+    const pk = CHART_PERIOD_KEYS.find((k) => next[k] != null && String(next[k]).trim());
+    const hasSubDoc = next.subDocPathParams && typeof next.subDocPathParams === "object" &&
+      Object.values(next.subDocPathParams).some((v) => String(v ?? "").trim());
+    if (pk && !hasSubDoc) next.subDocPathParams = { [key]: String(next[pk]).trim() };
+    CHART_PERIOD_KEYS.forEach((k) => delete next[k]);
+    return next;
+  });
+  return JSON.stringify(Array.isArray(parsed) ? out : out[0], null, 4);
+}
+
 // ─── Per-agency login storage ───────────────────────────────────────────────
 // Token + cookie are kept per agency/env/type in settings.credentials so
 // switching agency and back reuses the earlier login.
@@ -197,6 +232,23 @@ const CARDS = [
     ],
     bulkPlaceholder:
       '[\n  "15135/allergies"\n]\n\nor\n\n[\n  { "admitId": "15135", "field": "allergies", "body": {...} }\n]',
+    color: "amber",
+  },
+  {
+    // Re-publishes the chart's diagnosis list for the care period (periods.{carePeriodId})
+    // to the diagnosis topic, so PDGM scoring picks up corrected diagnoses.
+    id: "publishCarePeriodDx",
+    title: "Publish Care Period Diagnosis",
+    method: "PUT",
+    icon: Send,
+    path: "cdocp/v1/careperiod/{admitId}/{carePeriodId}/publish-diagnosis",
+    fields: [
+      { key: "admitId", label: "Admit ID", placeholder: "8485" },
+      { key: "carePeriodId", label: "Care Period ID", placeholder: "6aaf87cb5b3cc68d7ed0b42d" },
+    ],
+    bulkPlaceholder:
+      '[\n  "8485/6aaf87cb5b3cc68d7ed0b42d"\n]\n\nor\n\n[\n  { "admitId": "8485", "carePeriodId": "6aaf87cb5b3cc68d7ed0b42d" }\n]',
+    noBody: true,
     color: "amber",
   },
   {
@@ -391,7 +443,7 @@ const ID_KEYS = ["id", "keyspace_id", "keyspaceId", "chartId", "docId", "documen
 const FIELD_ALIASES = {
   id: [...ID_KEYS, "collectionKey"],
   admitId: ["admitId", "admit_id", "admit"],
-  carePeriodId: ["carePeriodId", "care_period_id", "careperiod", "care_period", "episodeId", "episode_id"],
+  carePeriodId: ["carePeriodId", "careperiodId", "careperiod_id", "care_period_id", "careperiod", "care_period", "episodeId", "episode_id"],
   field: ["field", "n", "name", "fieldName", "section", "sectionKey"],
   res: ["res", "resource"],
   data: ["data", "keys", "depends"],
@@ -522,12 +574,27 @@ function ruleSetBody(params, item, sharedBody) {
   return sharedBody || null;
 }
 
+// UPDATE Chart row { admit_id, period, d, field? } → { admitId, field, body: [{ collectionKey, jsonData, period }] }.
+// d becomes jsonData, d.id the collectionKey, period the care period (subDocPathParams via
+// normalizeChartBody). field defaults to "meds".
+function expandChartRow(item) {
+  if (!item || typeof item !== "object" || Array.isArray(item)) return item;
+  if (!item.d || typeof item.d !== "object" || Array.isArray(item.d)) return item;
+  if (item.body !== undefined || item.jsonData !== undefined) return item;
+  const { d, field, ...rest } = item;
+  const wrapper = { collectionKey: String(d.id ?? d.unique_med_id ?? d.CollectionKey ?? ""), jsonData: d };
+  const pk = CHART_PERIOD_KEYS.find((k) => rest[k] != null && String(rest[k]).trim());
+  if (pk) wrapper[pk] = rest[pk];
+  return { ...rest, field: field || "meds", body: [wrapper] };
+}
+
 function parseBulkEntries(text, card) {
   const trimmed = (text || "").trim();
   if (!trimmed) return { entries: [], error: null };
   try {
     const parsed = JSON.parse(trimmed);
-    const arr = Array.isArray(parsed) ? parsed : [parsed];
+    const raw = Array.isArray(parsed) ? parsed : [parsed];
+    const arr = card?.id === "updateChart" ? raw.map(expandChartRow) : raw;
     return {
       entries: arr.map((item) => {
         const params = card ? deriveParams(item, card) : {};
@@ -2557,6 +2624,9 @@ export default function DataCorrection() {
         : null;
     } else {
       body = deriveItemBody(item, cardSharedBody(card));
+      if (card.id === "updateChart" && body) {
+        body = normalizeChartBody(body, { periodKey: subDocPathKey, indent, lineEnding });
+      }
     }
     return card.id === "updateKnd" && keyspaceId && body ? buildKndBulkBody(body, keyspaceId) : body;
   }
