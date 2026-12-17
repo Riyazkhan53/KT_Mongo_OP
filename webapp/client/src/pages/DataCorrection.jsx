@@ -279,6 +279,14 @@ const CARDS = [
     color: "amber",
   },
   {
+    id: "patientIdMeta",
+    title: "UPDATE _meta patient_id (master list)",
+    method: "POST",
+    icon: Upload,
+    path: "cmply/v2/knd/{id}",
+    color: "amber",
+  },
+  {
     id: "ordDateChange",
     title: "Order Date Change",
     method: "POST",
@@ -1147,6 +1155,205 @@ function UpdateKndMetadataEvent({ baseUrl, authToken, cookie, showProgressToast,
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-3">
           <h3 className="text-sm font-semibold text-gray-800">Results: {result.updated} succeeded, {result.failedCount} failed</h3>
           <pre className="bg-gray-50 border border-gray-200 rounded-lg p-4 text-xs font-mono text-gray-700 overflow-auto max-h-[32rem]">{JSON.stringify({ results: result.results, failed: result.failed }, null, 2)}</pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── _meta.patient_id correction from the patient master list ───────────────
+// metaList: [{ admit_id, keyspace_id, _meta: { patient_id } }]. Only records that already have a
+// nonempty _meta.patient_id are updated, to the master list patientId of the same admit_id.
+export function buildPatientIdMetaPlan(metaList, masterByAdmit) {
+  if (!Array.isArray(metaList)) throw new Error("_meta list must be a JSON array.");
+  const updates = [];
+  const unchanged = [];
+  const skipped = [];
+  const seen = new Set();
+  for (const [index, entry] of metaList.entries()) {
+    const id = String(entry?.keyspace_id ?? entry?.id ?? "").trim();
+    const admitId = String(entry?.admit_id ?? entry?.admitId ?? "").trim();
+    const base = { keyspace_id: id, admit_id: admitId || null };
+    if (!id) { skipped.push({ ...base, row: index + 1, reason: "No keyspace_id" }); continue; }
+    if (seen.has(id)) { skipped.push({ ...base, reason: "Duplicate keyspace_id in the list" }); continue; }
+    seen.add(id);
+    const oldPid = entry?._meta?.patient_id;
+    if (typeof oldPid !== "string" || !oldPid.trim()) { skipped.push({ ...base, reason: "No existing _meta.patient_id" }); continue; }
+    if (!admitId) { skipped.push({ ...base, old_patient_id: oldPid, reason: "No admit_id" }); continue; }
+    const p = masterByAdmit.get(admitId);
+    if (!p) { skipped.push({ ...base, old_patient_id: oldPid, reason: "admit_id not in patient master list" }); continue; }
+    const newPid = typeof p.patientId === "string" ? p.patientId.trim() : "";
+    if (!newPid) { skipped.push({ ...base, old_patient_id: oldPid, reason: "No patientId in patient master list" }); continue; }
+    if (oldPid === newPid) { unchanged.push({ ...base, patient_id: oldPid }); continue; }
+    updates.push({ ...base, old_patient_id: oldPid, new_patient_id: newPid });
+  }
+  return { updates, unchanged, skipped };
+}
+
+function countBy(list, key) {
+  const out = {};
+  for (const x of list) out[x[key]] = (out[x[key]] || 0) + 1;
+  return out;
+}
+
+function downloadJsonFile(data, filename) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function PatientIdMetaUpdate({ baseUrl, authToken, cookie, showProgressToast }) {
+  const [metaText, setMetaText] = useState("");
+  const [masterText, setMasterText] = useState("");
+  const [metaName, setMetaName] = useState("");
+  const [masterName, setMasterName] = useState("");
+  const [plan, setPlan] = useState(null);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const stopRef = useRef(false);
+  const sessionId = /(?:^|;\s*)kt_session_id=([^;]+)/.exec(cookie.trim())?.[1]?.trim() || "";
+
+  async function readFile(e, setText, setName) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setError("");
+    setPlan(null);
+    setResult(null);
+    try {
+      setText(await file.text());
+      setName(file.name);
+    } catch (err) {
+      setError(err.message || "Could not read the file.");
+    }
+  }
+
+  function handlePreview() {
+    setError("");
+    setPlan(null);
+    setResult(null);
+    try {
+      if (!metaText.trim() || !masterText.trim()) throw new Error("Upload both the _meta list and the patient master list.");
+      const { byAdmit, duplicates } = parsePatientMasterList(masterText);
+      const out = buildPatientIdMetaPlan(JSON.parse(metaText), byAdmit);
+      setPlan({ ...out, masterDuplicates: [...new Set(duplicates)] });
+    } catch (err) {
+      setError(`Invalid input: ${err.message}`);
+    }
+  }
+
+  async function handleRun() {
+    if (!plan?.updates.length) return;
+    if (!authToken.trim() || !sessionId) return setError("Set the Bearer token and kt_session_id cookie in Data Correction first.");
+    if (!window.confirm(`Fire evt_knd_metadata_updated for ${plan.updates.length} keyspace IDs on ${new URL(baseUrl).origin}?`)) return;
+    setError("");
+    setLoading(true);
+    stopRef.current = false;
+    const total = plan.updates.length;
+    const results = [];
+    const failed = [];
+    for (const [index, u] of plan.updates.entries()) {
+      if (stopRef.current) {
+        failed.push(...plan.updates.slice(index).map((r) => ({ ...r, error: "Not sent (stopped)" })));
+        break;
+      }
+      if (index) await new Promise((resolve) => setTimeout(resolve, 200));
+      let stopped = false;
+      try {
+        const response = await fireKndMetadataEvent({
+          baseUrl: new URL(baseUrl).origin, authToken: authToken.trim(), sessionId,
+          keyspaceIds: [u.keyspace_id], data: { patient_id: u.new_patient_id }, event: "evt_knd_metadata_updated",
+        });
+        for (const r of response.results) results.push({ ...u, status: r.status });
+        for (const f of response.failed) failed.push({ ...u, status: f.status, error: f.error || f.body });
+        if (response.failed.some((f) => f.status === 401 || f.status === 403)) stopped = true;
+      } catch (err) {
+        failed.push({ ...u, error: err.message });
+        stopped = true;
+      }
+      if (stopped) failed.push(...plan.updates.slice(index + 1).map((r) => ({ ...r, error: "Not sent (stopped after error)" })));
+      setResult({ results: [...results], failed: [...failed] });
+      showProgressToast(failed.length && !results.length ? "error" : "success", `${results.length}/${total} updated`,
+        `${stopped ? total : index + 1}/${total} processed${failed.length ? ` · ${failed.length} failed` : ""}`);
+      if (stopped) break;
+    }
+    setLoading(false);
+  }
+
+  const fileInput = (label, name, onChange) => (
+    <div>
+      <label className="block text-xs font-semibold text-gray-600 mb-1">{label}</label>
+      <input type="file" accept=".json,application/json" onChange={onChange} className="block w-full text-sm text-gray-600" />
+      {name && <p className="text-xs text-gray-500 mt-1 font-mono">{name}</p>}
+    </div>
+  );
+
+  return (
+    <div className="space-y-5">
+      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-4">
+        <h2 className="text-xl font-bold text-gray-900">UPDATE _meta patient_id (master list)</h2>
+        <p className="text-xs text-gray-500">
+          Sets <span className="font-mono">_meta.patient_id</span> to the patient master list <span className="font-mono">patientId</span> of the same admit_id.
+          Only records that already have a <span className="font-mono">_meta.patient_id</span> are updated; records whose ID already matches are left alone.
+          Sends POST {new URL(baseUrl).origin}/phx/api/cmply/v2/knd/{"{keyspace_id}"} with event <span className="font-mono">evt_knd_metadata_updated</span>, one ID every 200 ms.
+        </p>
+        <div className="grid md:grid-cols-2 gap-4">
+          {fileInput('_meta list JSON  [{ "admit_id", "keyspace_id", "_meta": { "patient_id" } }]', metaName, (e) => readFile(e, setMetaText, setMetaName))}
+          {fileInput('Patient master list JSON  [{ "admit_id", "profile": { "d": { "patientId" } } }]', masterName, (e) => readFile(e, setMasterText, setMasterName))}
+        </div>
+        <div className="flex gap-2">
+          <button type="button" onClick={handlePreview} disabled={loading}
+            className="px-4 py-2 text-sm font-semibold bg-white border border-amber-300 text-amber-700 rounded-lg hover:bg-amber-50 disabled:opacity-50">
+            Preview
+          </button>
+          <button type="button" onClick={handleRun} disabled={loading || !plan?.updates.length}
+            className="px-4 py-2 text-sm font-semibold bg-amber-500 text-white rounded-lg hover:bg-amber-600 disabled:opacity-50">
+            {loading ? "Updating..." : `Update ${plan?.updates.length || 0} records`}
+          </button>
+          {loading && (
+            <button type="button" onClick={() => { stopRef.current = true; }}
+              className="px-4 py-2 text-sm font-semibold bg-white border border-red-300 text-red-700 rounded-lg hover:bg-red-50">
+              Stop
+            </button>
+          )}
+        </div>
+        {error && <ErrorBanner message={error} />}
+      </div>
+
+      {plan && (
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-3">
+          <h3 className="text-sm font-semibold text-gray-800">
+            Preview: {plan.updates.length} to update · {plan.unchanged.length} already match · {plan.skipped.length} skipped
+          </h3>
+          {!!plan.skipped.length && (
+            <p className="text-xs text-gray-600">Skipped: {Object.entries(countBy(plan.skipped, "reason")).map(([r, n]) => `${r} (${n})`).join(" · ")}</p>
+          )}
+          {!!plan.masterDuplicates.length && (
+            <p className="text-xs text-red-600">admit_ids listed more than once in the master list (last one used): {plan.masterDuplicates.join(", ")}</p>
+          )}
+          <div className="flex gap-2">
+            <button type="button" onClick={() => downloadJsonFile(plan, "patient_id_meta_plan.json")}
+              className="px-3 py-1.5 text-xs font-semibold bg-white border border-gray-300 rounded-lg hover:bg-gray-50">Download plan</button>
+          </div>
+          <pre className="bg-gray-50 border border-gray-200 rounded-lg p-4 text-xs font-mono text-gray-700 overflow-auto max-h-[24rem]">
+            {JSON.stringify(plan.updates.slice(0, 200), null, 2)}{plan.updates.length > 200 ? `\n… ${plan.updates.length - 200} more (download the plan)` : ""}
+          </pre>
+        </div>
+      )}
+
+      {result && (
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-3">
+          <h3 className="text-sm font-semibold text-gray-800">Results: {result.results.length} updated, {result.failed.length} failed</h3>
+          <button type="button" onClick={() => downloadJsonFile(result, "patient_id_meta_results.json")}
+            className="px-3 py-1.5 text-xs font-semibold bg-white border border-gray-300 rounded-lg hover:bg-gray-50">Download results</button>
+          <pre className="bg-gray-50 border border-gray-200 rounded-lg p-4 text-xs font-mono text-gray-700 overflow-auto max-h-[24rem]">
+            {JSON.stringify({ failed: result.failed, results: result.results.slice(-100) }, null, 2)}
+          </pre>
         </div>
       )}
     </div>
@@ -4358,6 +4565,16 @@ export default function DataCorrection() {
           </div>
         </div>
       )}
+      {expandedCardId === "patientIdMeta" && (
+        <div className="fixed inset-0 z-40 bg-gray-50 overflow-auto">
+          <div className="max-w-5xl mx-auto p-8 space-y-5">
+            <button onClick={() => setExpandedCardId(null)} className="flex items-center gap-2 text-sm text-gray-600 hover:text-emerald-700">
+              <ArrowLeft className="w-4 h-4" /> Back to Data Correction
+            </button>
+            <PatientIdMetaUpdate baseUrl={baseUrl} authToken={authToken} cookie={cookie} showProgressToast={showMetadataProgressToast} />
+          </div>
+        </div>
+      )}
       {expandedCardId === "ordDateChange" && (
         <div className="fixed inset-0 z-40 bg-gray-50 overflow-auto">
           <div className="max-w-4xl mx-auto p-8 space-y-5">
@@ -4387,7 +4604,7 @@ export default function DataCorrection() {
           </div>
         </div>
       )}
-      {expandedCardId && !["kndMetadataEvent", "ordDateChange", "ordNameChange"].includes(expandedCardId) && (() => {
+      {expandedCardId && !["kndMetadataEvent", "patientIdMeta", "ordDateChange", "ordNameChange"].includes(expandedCardId) && (() => {
         const card = CARDS.find((c) => c.id === expandedCardId);
         if (!card) return null;
         const Icon = card.icon;
