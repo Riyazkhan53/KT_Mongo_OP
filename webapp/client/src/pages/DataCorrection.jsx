@@ -40,6 +40,7 @@ import {
 import { copyToClipboard } from "../utils/clipboard";
 import { buildKndBulkBody, buildStringifiedOutput, getItemId } from "../utils/jsonStringify";
 import { markDuplicatesDeleted, DEFAULT_MATCH_FIELDS } from "../utils/dedupRecords";
+import DxDedupeChartKnd from "./DxDedupeChartKnd";
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 const BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
@@ -620,6 +621,37 @@ function parseBulkEntries(text, card) {
 
 // ─── GET KND bulk: keyspace field picker + component extraction ─────────────
 const COMPONENT_PREVIEW_LIMIT = 50;
+const KND_COMPONENT_HISTORY_KEY = "dataCorrection.kndComponents";
+const KND_COMPONENT_HISTORY_MAX = 30;
+// While a bulk run is in progress, push results to React state at most this often
+const BULK_PROGRESS_FLUSH_MS = 300;
+
+// Component names (e.g. clhhmed_M1311_2_0) present in GET KND responses (cached per results array)
+const componentsInResultsCache = new WeakMap();
+function componentsInResults(results) {
+  if (results && componentsInResultsCache.has(results)) return componentsInResultsCache.get(results);
+  const names = new Set();
+  for (const r of results || []) {
+    let body = r.response;
+    if (typeof body === "string") {
+      try {
+        body = JSON.parse(body);
+      } catch {
+        continue;
+      }
+    }
+    const sections = body?.result?.dataSections || body?.dataSections || [];
+    if (!Array.isArray(sections)) continue;
+    for (const s of sections) {
+      const key = String(s?.k || s?.d?.CollectionKey || "");
+      const name = key.includes(".") ? key.slice(key.indexOf(".") + 1) : key;
+      if (name) names.add(name);
+    }
+  }
+  const out = [...names].sort();
+  if (results) componentsInResultsCache.set(results, out);
+  return out;
+}
 
 // Keys (with string/number values) found across bulk input objects
 function bulkObjectKeys(entries) {
@@ -1194,6 +1226,12 @@ function countBy(list, key) {
   const out = {};
   for (const x of list) out[x[key]] = (out[x[key]] || 0) + 1;
   return out;
+}
+
+// Local date + time a request ran, e.g. "18 Dec 2026, 19:30:05"
+function fmtRunTime(ms) {
+  if (!ms) return "";
+  return new Date(ms).toLocaleString(undefined, { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
 function downloadJsonFile(data, filename) {
@@ -2435,6 +2473,18 @@ export default function DataCorrection() {
   const pnResultsRef = useRef([]);
   const pnStopRef = useRef(false);
   const [kndComponent, setKndComponent] = useState("");
+  // GET KND component dropdown: components used before (kept in localStorage)
+  const [kndComponentHistory, setKndComponentHistory] = useState(() => {
+    try {
+      const v = JSON.parse(loadStored(KND_COMPONENT_HISTORY_KEY) || "[]");
+      return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  });
+  // Expanded "Responses" / component-output panels (collapsed by default so big runs don't freeze)
+  const [expandedResponses, setExpandedResponses] = useState({});
+  const [componentOutOpen, setComponentOutOpen] = useState(false);
   const [bulkInputMode, setBulkInputMode] = useState({});
   const [rowEntries, setRowEntries] = useState({});
   const [rowBodyEditor, setRowBodyEditor] = useState(null); // { cardId, index }
@@ -2706,7 +2756,7 @@ export default function DataCorrection() {
     setLoading(true);
     try {
       const res = await executePostmanRequest({ method: m, url: u, headers: buildHeaders(), body });
-      setResponse({ ...res, requestMethod: m, requestUrl: u });
+      setResponse({ ...res, requestMethod: m, requestUrl: u, ranAt: Date.now() });
       setSectionSel({});
       setOpenSectionPicker(null);
       setSectionPreview(null);
@@ -2895,11 +2945,26 @@ export default function DataCorrection() {
     return null;
   }
 
+  function rememberKndComponent(name) {
+    const value = String(name || "").trim();
+    if (!value) return;
+    setKndComponentHistory((prev) => {
+      const next = [value, ...prev.filter((x) => x !== value)].slice(0, KND_COMPONENT_HISTORY_MAX);
+      storeValue(KND_COMPONENT_HISTORY_KEY, JSON.stringify(next));
+      return next;
+    });
+  }
+
   async function executeEntries(card, entries, meta = {}) {
     const needsBody = cardNeedsBody(card);
+    meta = { ...meta, startedAt: Date.now() };
     setBulkRuns((prev) => ({ ...prev, [card.id]: { ...meta, running: true, results: [] } }));
+    setExpandedResponses({});
+    setComponentOutOpen(false);
+    if (meta.component) rememberKndComponent(meta.component);
     const headers = buildHeaders();
     const results = [];
+    let lastFlush = 0;
 
     for (const [index, entry] of entries.entries()) {
       let body = needsBody ? cardBody(card, entry.item, entry.params.id) : null;
@@ -2936,18 +3001,24 @@ export default function DataCorrection() {
             ? { sections: matchComponentSections(res.body, meta.component).map((s) => s.d) }
             : { response: res.body }),
           timeMs: res.responseTimeMs ?? Date.now() - start,
+          ranAt: new Date(start).toISOString(),
           method,
           url: fullUrl,
         });
       } catch (err) {
-        results.push({ id: entry.id, ok: false, error: err.message, timeMs: Date.now() - start, method, url: fullUrl });
+        results.push({ id: entry.id, ok: false, error: err.message, timeMs: Date.now() - start, ranAt: new Date(start).toISOString(), method, url: fullUrl });
       }
-      setBulkRuns((prev) => ({ ...prev, [card.id]: { ...meta, running: true, results: [...results] } }));
+      // Re-rendering after every response froze the page on big runs; flush progress at most every BULK_PROGRESS_FLUSH_MS
+      if (Date.now() - lastFlush >= BULK_PROGRESS_FLUSH_MS) {
+        lastFlush = Date.now();
+        setBulkRuns((prev) => ({ ...prev, [card.id]: { ...meta, running: true, results: [...results] } }));
+        await new Promise((resolve) => setTimeout(resolve, 0)); // let the browser paint
+      }
       if (card.id === "fireKndEvent" && index < entries.length - 1) {
         await new Promise((resolve) => setTimeout(resolve, 200));
       }
     }
-    setBulkRuns((prev) => ({ ...prev, [card.id]: { ...meta, running: false, results } }));
+    setBulkRuns((prev) => ({ ...prev, [card.id]: { ...meta, running: false, finishedAt: Date.now(), results } }));
     const okCount = results.filter((r) => r.ok).length;
     pushToast(
       okCount === results.length ? "success" : "error",
@@ -2959,6 +3030,7 @@ export default function DataCorrection() {
   function downloadEventResults(results, success) {
     const data = results.filter((r) => r.ok === success).map((r) => ({
       id: r.id,
+      ranAt: r.ranAt,
       ...(r.status ? { status: r.status } : {}),
       ...(r.error ? { error: r.error } : { body: r.response }),
     }));
@@ -3797,6 +3869,7 @@ export default function DataCorrection() {
             <span className="flex items-center gap-1 text-sm text-gray-600">
               <Clock className="w-3.5 h-3.5" /> {res.responseTimeMs || 0} ms
             </span>
+            {res.ranAt && <span className="text-sm text-gray-600" title="When this request ran">Ran at {fmtRunTime(res.ranAt)}</span>}
             <span className="text-sm text-gray-600">{res.size ? `${res.size} bytes` : ""}</span>
             {res.requestUrl && (
               <span className="text-xs text-gray-400 font-mono truncate max-w-md" title={res.requestUrl}>
@@ -4329,6 +4402,11 @@ export default function DataCorrection() {
               <span className="text-sm font-semibold text-gray-800">Bulk Removed Subform Data Correction (Standard Scales / KndLinks)</span>
               <span className="block text-xs text-gray-500 mt-2">Upload admit_id / keyspace_id / date JSON, preview every row, then run all UPDATE KND calls at once.</span>
             </button>
+            <button onClick={() => setExpandedTool("dxDedupe")}
+              className="w-full sm:w-96 bg-white rounded-xl border border-gray-200 shadow-sm p-4 text-left hover:border-emerald-300 hover:shadow-md transition-all">
+              <span className="text-sm font-semibold text-gray-800">Diagnosis Dedupe — Chart + KND</span>
+              <span className="block text-xs text-gray-500 mt-2">Upload admit_id / careperiod_id / keyspace_id JSON. Marks duplicate chart diagnoses deleted and syncs the same list into the KND DiagnosisRecord (ts +1500).</span>
+            </button>
             <button onClick={() => setExpandedTool("bulkScalesToLinks")}
               className="w-full sm:w-96 bg-white rounded-xl border border-gray-200 shadow-sm p-4 text-left hover:border-emerald-300 hover:shadow-md transition-all">
               <span className="text-sm font-semibold text-gray-800">Bulk Copy Standard Scales → KndLinks linkedForms</span>
@@ -4377,6 +4455,7 @@ export default function DataCorrection() {
                       {run.results.length - okCount > 0 && (
                         <span className="text-red-500"> · {run.results.length - okCount} failed</span>
                       )}
+                      {run.startedAt && <span className="text-gray-400"> · {fmtRunTime(run.startedAt)}</span>}
                     </span>
                   ) : (
                     <span className="text-[11px] text-gray-400">Single or bulk run</span>
@@ -4543,6 +4622,17 @@ export default function DataCorrection() {
         </div>
       )}
 
+      {expandedTool === "dxDedupe" && (
+        <div className="fixed inset-0 z-40 bg-gray-50 overflow-auto">
+          <div className="max-w-7xl mx-auto p-8 space-y-5">
+            <button onClick={() => setExpandedTool(null)} className="flex items-center gap-2 text-sm text-gray-600 hover:text-emerald-700">
+              <ArrowLeft className="w-4 h-4" /> Back to Data Correction
+            </button>
+            <DxDedupeChartKnd baseUrl={baseUrl} buildHeaders={buildHeaders} showProgressToast={showMetadataProgressToast} />
+          </div>
+        </div>
+      )}
+
       {expandedTool === "bulkScalesToLinks" && (
         <div className="fixed inset-0 z-40 bg-gray-50 overflow-auto">
           <div className="max-w-7xl mx-auto p-8 space-y-5">
@@ -4633,6 +4723,12 @@ export default function DataCorrection() {
           isKnd && run && !run.running && run.component
             ? extractComponentSections(run.results, run.component)
             : null;
+        const kndComponentOptions = isKnd
+          ? [...new Set([
+              ...kndComponentHistory,
+              ...(run && !run.running && !run.component ? componentsInResults(run.results) : []),
+            ])]
+          : [];
         const running = runningCard === card.id || run?.running;
         const okCount = run?.results.filter((r) => r.ok).length ?? 0;
         return (
@@ -4912,15 +5008,36 @@ export default function DataCorrection() {
                               </div>
                               <div>
                                 <label className="block text-xs font-semibold text-gray-600 mb-1">Specific component (optional)</label>
-                                <input
-                                  type="text"
-                                  value={kndComponent}
-                                  onChange={(e) => setKndComponent(e.target.value)}
-                                  placeholder="clskldcmn_PsychosocialProblems_1_0"
-                                  spellCheck={false}
-                                  className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-xs bg-white"
-                                />
-                                <p className="text-[11px] text-gray-500 mt-1">Output only {"{ keyspace_id, d }"} for this component.</p>
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    type="text"
+                                    list="knd-component-options"
+                                    value={kndComponent}
+                                    onChange={(e) => setKndComponent(e.target.value)}
+                                    placeholder="Pick or type, e.g. clhhmed_M1311_2_0"
+                                    spellCheck={false}
+                                    className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-xs bg-white"
+                                  />
+                                  {kndComponent && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setKndComponent("")}
+                                      className="p-1.5 text-gray-400 hover:text-gray-600"
+                                      title="Clear component"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                                <datalist id="knd-component-options">
+                                  {kndComponentOptions.map((c) => (
+                                    <option key={c} value={c} />
+                                  ))}
+                                </datalist>
+                                <p className="text-[11px] text-gray-500 mt-1">
+                                  Output only {"{ keyspace_id, d }"} for this component. The list shows components you used before
+                                  {kndComponentOptions.length > kndComponentHistory.length ? " and the ones found in the last run" : ""}.
+                                </p>
                               </div>
                             </div>
                           )}
@@ -5084,14 +5201,26 @@ export default function DataCorrection() {
                       )}
                     </div>
                   )}
-                  {componentOut.found.length > COMPONENT_PREVIEW_LIMIT && (
+                  {componentOut.found.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setComponentOutOpen((v) => !v)}
+                      className="w-full flex items-center gap-2 px-5 py-2 text-xs text-gray-600 hover:bg-gray-50"
+                    >
+                      <ChevronDown className={`w-3.5 h-3.5 transition-transform ${componentOutOpen ? "rotate-180" : ""}`} />
+                      {componentOutOpen ? "Hide output" : "View output"}
+                    </button>
+                  )}
+                  {componentOutOpen && componentOut.found.length > COMPONENT_PREVIEW_LIMIT && (
                     <p className="px-5 py-2 text-[11px] text-amber-700 bg-amber-50 border-b border-amber-100">
                       Showing first {COMPONENT_PREVIEW_LIMIT} of {componentOut.found.length} — use Copy or Download for the full output.
                     </p>
                   )}
-                  <pre className="bg-gray-900 text-gray-100 p-4 text-[11px] font-mono overflow-auto max-h-[480px] whitespace-pre-wrap break-all">
-                    {JSON.stringify(componentOut.found.slice(0, COMPONENT_PREVIEW_LIMIT), null, 2)}
-                  </pre>
+                  {componentOutOpen && (
+                    <pre className="bg-gray-900 text-gray-100 p-4 text-[11px] font-mono overflow-auto max-h-[480px] whitespace-pre-wrap break-all">
+                      {JSON.stringify(componentOut.found.slice(0, COMPONENT_PREVIEW_LIMIT), null, 2)}
+                    </pre>
+                  )}
                 </div>
               )}
 
@@ -5251,6 +5380,7 @@ export default function DataCorrection() {
                     <div className="flex items-center gap-3">
                       <h3 className="text-sm font-semibold text-gray-800">Results</h3>
                       <span className="text-xs text-gray-500">
+                        {run.startedAt && <span title="When this run started / finished">{run.running ? `Started ${fmtRunTime(run.startedAt)}` : `Ran ${fmtRunTime(run.startedAt)} → ${fmtRunTime(run.finishedAt).split(", ").pop()} (${Math.round(((run.finishedAt || run.startedAt) - run.startedAt) / 1000)} s)`} · </span>}
                         {run.running ? "Running…" : "Done"} —{" "}
                         <span className="text-emerald-600 font-medium">{okCount} ok</span>
                         {run.results.length - okCount > 0 && (
@@ -5273,8 +5403,8 @@ export default function DataCorrection() {
                           <button
                             onClick={() => downloadJson(
                               run.results.map((r) => (r.ok
-                                ? { id: r.id, response: r.sections ?? r.response }
-                                : { id: r.id, status: r.status, error: r.error || `${r.status} ${r.statusText || ""}` })),
+                                ? { id: r.id, ranAt: r.ranAt, response: r.sections ?? r.response }
+                                : { id: r.id, ranAt: r.ranAt, status: r.status, error: r.error || `${r.status} ${r.statusText || ""}` })),
                               `${card.id}_output.json`
                             )}
                             className="flex items-center gap-1 text-xs text-emerald-700 hover:text-emerald-900"
@@ -5341,10 +5471,20 @@ export default function DataCorrection() {
                   </h3>
                   {run.results.map((r, i) => {
                     const key = `${card.id}:resp:${i}`;
+                    // Collapsed by default: stringifying every full KND at once froze the page
+                    const expanded = !!expandedResponses[key];
                     return (
                       <div key={i} className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-                        <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-gray-200 bg-gray-50">
+                        <div className={`flex items-center justify-between gap-3 px-4 py-2.5 bg-gray-50 ${expanded ? "border-b border-gray-200" : ""}`}>
                           <div className="flex items-center gap-3 min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedResponses((prev) => ({ ...prev, [key]: !prev[key] }))}
+                              className="flex-shrink-0 p-0.5 text-gray-500 hover:text-gray-800"
+                              title={expanded ? "Collapse" : "Expand"}
+                            >
+                              <ChevronDown className={`w-4 h-4 transition-transform ${expanded ? "" : "-rotate-90"}`} />
+                            </button>
                             <span className="text-[11px] text-gray-400 flex-shrink-0">{i + 1}</span>
                             {r.method && (
                               <span className="flex-shrink-0 px-1.5 py-0.5 rounded bg-gray-200 text-gray-700 font-mono text-[10px] font-bold">
@@ -5373,16 +5513,20 @@ export default function DataCorrection() {
                             {copiedResultKey === key ? "Copied" : "Copy"}
                           </button>
                         </div>
-                        <div className="px-4 pt-3">
-                          {renderKeyChips(r.response, key)}
-                          {renderSectionPicker(r.response, key)}
-                        </div>
-                        <pre className="mx-4 mb-4 p-4 bg-gray-900 text-gray-100 text-xs font-mono overflow-auto max-h-96 whitespace-pre-wrap break-all rounded-lg">
-                          {r.error ||
-                            (typeof r.response === "object"
-                              ? JSON.stringify(r.response, null, 2)
-                              : String(r.response ?? ""))}
-                        </pre>
+                        {expanded && (
+                          <>
+                            <div className="px-4 pt-3">
+                              {renderKeyChips(r.response, key)}
+                              {renderSectionPicker(r.response, key)}
+                            </div>
+                            <pre className="mx-4 mb-4 p-4 bg-gray-900 text-gray-100 text-xs font-mono overflow-auto max-h-96 whitespace-pre-wrap break-all rounded-lg">
+                              {r.error ||
+                                (typeof r.response === "object"
+                                  ? JSON.stringify(r.response, null, 2)
+                                  : String(r.response ?? ""))}
+                            </pre>
+                          </>
+                        )}
                       </div>
                     );
                   })}
