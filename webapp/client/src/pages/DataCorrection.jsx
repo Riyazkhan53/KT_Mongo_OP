@@ -2027,6 +2027,129 @@ export function syncKndLinksFromScales(kndBody, keyspaceId, scalesKey, linksKey)
   return result;
 }
 
+// Input rows: { admit_id, patient_id, patient_name, keyspace_id, linked_forms: [{ keyspace_id, name, template_id, status, create_time }] }.
+// A template_id listed more than once keeps the newest create_time.
+export function parseLinkedFormEntries(text) {
+  const parsed = JSON.parse(text);
+  const list = Array.isArray(parsed) ? parsed : [parsed];
+  if (!list.length) throw new Error("The JSON array is empty.");
+  const seen = new Set();
+  const created = (form) => Date.parse(form?.create_time?.$date ?? form?.create_time ?? "") || 0;
+  return list.map((row, index) => {
+    const keyspaceId = String(row?.keyspace_id ?? row?.keyspaceId ?? "").trim();
+    if (!keyspaceId) throw new Error(`Row ${index + 1} needs keyspace_id.`);
+    if (seen.has(keyspaceId)) throw new Error(`Row ${index + 1}: keyspace_id ${keyspaceId} appears more than once.`);
+    seen.add(keyspaceId);
+    const forms = row?.linked_forms ?? row?.linkedForms;
+    if (!Array.isArray(forms)) throw new Error(`Row ${index + 1} needs a linked_forms array.`);
+    const newest = new Map();
+    forms.forEach((form, formIndex) => {
+      const templateId = String(form?.template_id ?? form?.templateId ?? "").trim();
+      const formKeyspace = String(form?.keyspace_id ?? form?.keySpaceId ?? "").trim();
+      if (!templateId || !formKeyspace) throw new Error(`Row ${index + 1}, linked_forms[${formIndex}] needs template_id and keyspace_id.`);
+      const current = newest.get(templateId);
+      if (!current || created(form) >= created(current.raw)) {
+        newest.set(templateId, { templateId, keySpaceId: formKeyspace, status: String(form?.status ?? "").trim(), name: form?.name ?? "", raw: form });
+      }
+    });
+    return {
+      admitId: String(row?.admit_id ?? row?.admitId ?? "").trim(),
+      patientId: String(row?.patient_id ?? row?.patientId ?? "").trim(),
+      patientName: String(row?.patient_name ?? row?.patientName ?? "").trim(),
+      keyspaceId,
+      date: "",
+      linkedForms: [...newest.values()].map(({ raw, ...form }) => form),
+      duplicatesDropped: forms.length - newest.size,
+    };
+  });
+}
+
+// Fill empty Standard Scales slots from the given linked forms (matched by templateId), then push
+// those entries into KndLinks linkedForms when the templateId is not there yet. ts +1500 on each changed section.
+export function reconcileScalesLinksFromList(kndBody, keyspaceId, forms, scalesKey, linksKey) {
+  const sections = kndBody?.result?.dataSections ?? kndBody?.dataSections;
+  if (!Array.isArray(sections)) throw new Error("GET KND response has no dataSections array.");
+  const scales = findKndSection(sections, keyspaceId, scalesKey);
+  if (!scales.data) throw new Error(`GET KND has no data section ${scales.collectionKey}.`);
+  if (!Array.isArray(scales.data.linkedTemplates)) throw new Error("Standard Scales data has no linkedTemplates array.");
+  const links = findKndSection(sections, keyspaceId, linksKey);
+
+  const isInt = (value) => /^\d+$/.test(String(value ?? ""));
+  const linkedTemplates = scales.data.linkedTemplates.map((item) => (item && typeof item === "object" ? { ...item } : item));
+  const matches = [];
+  const alreadyInScales = [];
+  const unmatched = [];
+  const linkCandidates = [];
+  for (const form of forms) {
+    const slots = linkedTemplates.filter((item) => item && String(item.templateId ?? "") === form.templateId);
+    if (!slots.length) {
+      unmatched.push({ templateId: form.templateId, reason: `${form.name || "Template"} is not in Standard Scales linkedTemplates` });
+      continue;
+    }
+    const same = slots.find((item) => String(item.keySpaceId ?? "").trim() === form.keySpaceId);
+    if (same) {
+      alreadyInScales.push(form.templateId);
+      linkCandidates.push(same);
+      continue;
+    }
+    const empty = slots.find((item) => !String(item.keySpaceId ?? "").trim());
+    if (!empty) {
+      unmatched.push({ templateId: form.templateId, reason: `Slot already filled with ${slots[0].keySpaceId}` });
+      continue;
+    }
+    empty.keySpaceId = form.keySpaceId;
+    if (form.status) empty.status = form.status;
+    matches.push({ templateId: form.templateId, keySpaceId: form.keySpaceId, status: form.status || null });
+    linkCandidates.push(empty);
+  }
+
+  const result = { matches, alreadyInScales, unmatched, pushed: [], alreadyLinked: [], linksError: null, linksTsSource: null, updatedSections: [], updateBody: null };
+  const body = [];
+  let scalesTs = null;
+  if (matches.length) {
+    if (!isInt(scales.data.ts)) throw new Error("Standard Scales ts must be an integer to add 1500.");
+    scalesTs = String(BigInt(String(scales.data.ts)) + 1500n);
+    const updated = { ...scales.data, linkedTemplates, ts: scalesTs };
+    result.updatedSections.push({ collectionKey: scales.collectionKey, data: updated });
+    body.push({ collectionKey: scales.collectionKey, jsonData: JSON.stringify(updated, null, 4).replace(/\n/g, "\r\n") });
+  }
+
+  if (!links.data) {
+    result.linksError = `GET KND has no data section ${links.collectionKey}.`;
+  } else {
+    const linkedForms = Array.isArray(links.data.linkedForms) ? [...links.data.linkedForms] : [];
+    const present = new Set(linkedForms.map((item) => String(item?.templateId ?? "")));
+    for (const item of linkCandidates) {
+      const templateId = String(item.templateId);
+      if (present.has(templateId)) {
+        result.alreadyLinked.push(templateId);
+        continue;
+      }
+      linkedForms.push({ ...item });
+      present.add(templateId);
+      result.pushed.push({ templateId, keySpaceId: item.keySpaceId });
+    }
+    if (result.pushed.length) {
+      const hasTs = links.data.ts !== undefined && links.data.ts !== null && String(links.data.ts).trim() !== "";
+      let ts;
+      if (hasTs) {
+        if (!isInt(links.data.ts)) throw new Error("KndLinks ts must be an integer to add 1500.");
+        ts = String(BigInt(String(links.data.ts)) + 1500n);
+        result.linksTsSource = "incremented";
+      } else {
+        if (!scalesTs && !isInt(scales.data.ts)) throw new Error("KndLinks has no ts and the Standard Scales ts is not an integer to copy.");
+        ts = scalesTs || String(BigInt(String(scales.data.ts)) + 1500n);
+        result.linksTsSource = "copiedFromStandardScales";
+      }
+      const updated = { ...links.data, linkedForms, ts };
+      result.updatedSections.push({ collectionKey: links.collectionKey, data: updated });
+      body.push({ collectionKey: links.collectionKey, jsonData: JSON.stringify(updated, null, 4).replace(/\n/g, "\r\n") });
+    }
+  }
+  result.updateBody = body.length ? body : null;
+  return result;
+}
+
 export function parseAdmitKeyspaceEntries(text, requireDate = true) {
   const parsed = JSON.parse(text);
   const list = Array.isArray(parsed) ? parsed : [parsed];
@@ -2069,13 +2192,15 @@ const BULK_MODES = [
   ["kndLinks", "Standard Scales + KndLinks"],
   ["standardScales", "Standard Scales only"],
   ["scalesToLinks", "Copy Standard Scales → KndLinks (no chart / date)"],
+  ["listToScalesLinks", "Compare Standard Scales with KND directly (linked_forms list → Standard Scales + KndLinks)"],
 ];
 
 function BulkRemovedSubformCorrection({ baseUrl, buildHeaders, showProgressToast, initialMode = "kndLinks" }) {
   const [input, setInput] = useState("");
   const [mode, setMode] = useState(initialMode);
   const usesLinks = mode !== "standardScales";
-  const usesChart = mode !== "scalesToLinks";
+  const usesList = mode === "listToScalesLinks";
+  const usesChart = mode !== "scalesToLinks" && !usesList;
   const [scalesKey, setScalesKey] = useState("clskldcmn_StandardScales_1_0");
   const [linksKey, setLinksKey] = useState("clcmn_KndLinks_1_0");
   const [rows, setRows] = useState(null);
@@ -2121,7 +2246,7 @@ function BulkRemovedSubformCorrection({ baseUrl, buildHeaders, showProgressToast
     setError("");
     let entries;
     try {
-      entries = parseAdmitKeyspaceEntries(input, usesChart);
+      entries = usesList ? parseLinkedFormEntries(input) : parseAdmitKeyspaceEntries(input, usesChart);
     } catch (err) {
       return setError(`Invalid input: ${err.message}`);
     }
@@ -2143,6 +2268,27 @@ function BulkRemovedSubformCorrection({ baseUrl, buildHeaders, showProgressToast
       }
       let authFailed = false;
       try {
+        if (usesList) {
+          const knd = await getJson(`${baseUrl}/cdocp/v1/${encodeURIComponent(entry.keyspaceId)}/docs`, "GET KND", headers);
+          const result = reconcileScalesLinksFromList(knd, entry.keyspaceId, entry.linkedForms, scalesKey.trim(), linksKey.trim());
+          next[index] = {
+            ...entry,
+            status: result.updateBody ? "ready" : "noop",
+            matches: result.matches,
+            alreadyInScales: result.alreadyInScales,
+            unmatched: result.unmatched,
+            pushed: result.pushed,
+            alreadyLinked: result.alreadyLinked,
+            linksError: result.linksError,
+            linksTsSource: result.linksTsSource,
+            message: entry.linkedForms.length ? "" : "No linked_forms given",
+            updateBody: result.updateBody,
+          };
+          setRows([...next]);
+          showProgressToast("success", `Preview ${index + 1}/${entries.length}`, `${next.filter((row) => row.status === "ready").length} ready`);
+          if (index < entries.length - 1) await new Promise((resolve) => setTimeout(resolve, 100));
+          continue;
+        }
         if (!usesChart) {
           const knd = await getJson(`${baseUrl}/cdocp/v1/${encodeURIComponent(entry.keyspaceId)}/docs`, "GET KND", headers);
           const result = syncKndLinksFromScales(knd, entry.keyspaceId, scalesKey.trim(), linksKey.trim());
@@ -2251,10 +2397,12 @@ function BulkRemovedSubformCorrection({ baseUrl, buildHeaders, showProgressToast
   function downloadReport() {
     const report = rows.map((row) => ({
       admit_id: row.admitId,
+      ...(usesList ? { patient_id: row.patientId, patient_name: row.patientName } : {}),
       keyspace_id: row.keyspaceId,
-      date: row.date,
+      ...(usesList ? {} : { date: row.date }),
       status: row.status,
-      ...(usesChart ? { filled: (row.matches || []).map((m) => ({ templateId: m.templateId, keySpaceId: m.keySpaceId })) } : { candidates: row.candidates ?? null }),
+      ...(usesChart || usesList ? { filled: (row.matches || []).map((m) => ({ templateId: m.templateId, keySpaceId: m.keySpaceId })) } : { candidates: row.candidates ?? null }),
+      ...(usesList ? { alreadyInScales: row.alreadyInScales || [], duplicatesDropped: row.duplicatesDropped || 0 } : {}),
       ...(usesLinks ? { pushed: row.pushed || [], alreadyLinked: row.alreadyLinked || [], linksError: row.linksError || null } : {}),
       unmatched: row.unmatched || [],
       ...(row.linksTsSource ? { linksTsSource: row.linksTsSource } : {}),
@@ -2278,7 +2426,13 @@ function BulkRemovedSubformCorrection({ baseUrl, buildHeaders, showProgressToast
     <div className="space-y-5">
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-4">
         <h2 className="text-xl font-bold text-gray-900">Bulk Removed Subform Data Correction in KND</h2>
-        {usesChart ? (
+        {usesList ? (
+          <p className="text-sm text-gray-500">
+            Paste or upload a JSON array of <code className="bg-gray-100 px-1 rounded">{"{ admit_id, patient_id, patient_name, keyspace_id, linked_forms: [{ keyspace_id, name, template_id, status, create_time }] }"}</code>.
+            Step 1 fetches the KND, fills each empty Standard Scales <code className="bg-gray-100 px-1 rounded">linkedTemplates</code> slot whose templateId matches a linked form (keySpaceId + status), and adds those entries to KndLinks <code className="bg-gray-100 px-1 rounded">linkedForms</code> when the templateId is missing there; nothing is sent.
+            A template_id listed twice keeps the newest create_time. Slots already filled with another keyspace are left alone. Step 2 sends UPDATE KND (Standard Scales + KndLinks) for every row that is ready.
+          </p>
+        ) : usesChart ? (
           <p className="text-sm text-gray-500">
             Paste or upload a JSON array of <code className="bg-gray-100 px-1 rounded">{"{ admit_id, keyspace_id, date }"}</code>.
             Step 1 fetches the chart forms and KND for every row and builds the payloads; nothing is sent. Step 2 sends UPDATE KND for every row that is ready.
@@ -2320,7 +2474,9 @@ function BulkRemovedSubformCorrection({ baseUrl, buildHeaders, showProgressToast
             </label>
           </div>
           <textarea value={input} disabled={running} onChange={(e) => { setInput(e.target.value); reset(); }} rows={8}
-            placeholder={usesChart
+            placeholder={usesList
+              ? '[\n  { "admit_id": "15468", "patient_id": "MRN10319", "patient_name": "WILLIAMS, MILENYA", "keyspace_id": "01M67NN5W2KDAWM761V4Z2H764",\n    "linked_forms": [ { "keyspace_id": "01M7AJ3RW14QY1B4KVN6FARMGY", "name": "Braden Scale", "template_id": "100000006", "status": "approved", "create_time": "2026-11-13T13:38:50.801Z" } ] }\n]'
+              : usesChart
               ? '[\n  { "admit_id": "15468", "keyspace_id": "01M67NN5W2KDAWM761V4Z2H764", "date": "2026-10-27T00:00:00" }\n]'
               : '[\n  { "admit_id": "15468", "keyspace_id": "01M67NN5W2KDAWM761V4Z2H764" }\n]'}
             className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-xs" />
@@ -2367,7 +2523,7 @@ function BulkRemovedSubformCorrection({ baseUrl, buildHeaders, showProgressToast
                   <th className="px-2 py-2">Keyspace</th>
                   {usesChart && <th className="px-2 py-2">Date</th>}
                   <th className="px-2 py-2">Status</th>
-                  <th className="px-2 py-2">{usesChart ? "Filled" : "In Scales"}</th>
+                  <th className="px-2 py-2">{usesChart || usesList ? "Filled" : "In Scales"}</th>
                   {usesLinks && <th className="px-2 py-2">Pushed</th>}
                   <th className="px-2 py-2">Notes</th>
                   <th className="px-2 py-2"></th>
@@ -2379,6 +2535,8 @@ function BulkRemovedSubformCorrection({ baseUrl, buildHeaders, showProgressToast
                     row.message,
                     row.linksError && `KndLinks not updated: ${row.linksError}`,
                     row.alreadyLinked?.length ? `${row.alreadyLinked.length} already linked` : "",
+                    row.alreadyInScales?.length ? `${row.alreadyInScales.length} already in Standard Scales` : "",
+                    row.duplicatesDropped ? `${row.duplicatesDropped} duplicate template(s) dropped (kept newest)` : "",
                     row.linksTsSource === "copiedFromStandardScales" ? "KndLinks had no ts: copied Standard Scales ts" : "",
                     row.unmatched?.length ? `Unmatched: ${row.unmatched.map((u) => `${u.templateId || "(missing ID)"}: ${u.reason}`).join("; ")}` : "",
                   ].filter(Boolean).join(" · ");
@@ -2394,7 +2552,7 @@ function BulkRemovedSubformCorrection({ baseUrl, buildHeaders, showProgressToast
                             {BULK_STATUS_LABELS[row.status]}{row.httpStatus ? ` (${row.httpStatus})` : ""}
                           </span>
                         </td>
-                        <td className="px-2 py-1.5">{usesChart ? (row.matches ? row.matches.length : "") : (row.candidates ?? "")}</td>
+                        <td className="px-2 py-1.5">{usesChart || usesList ? (row.matches ? row.matches.length : "") : (row.candidates ?? "")}</td>
                         {usesLinks && <td className="px-2 py-1.5">{row.pushed ? row.pushed.length : ""}</td>}
                         <td className={`px-2 py-1.5 ${["error", "failed"].includes(row.status) ? "text-red-700" : "text-amber-700"}`}>{notes}</td>
                         <td className="px-2 py-1.5">
